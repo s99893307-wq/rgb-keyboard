@@ -18,7 +18,9 @@ public class KeyboardView extends View {
     private static final class Ripple { float x, y; long t; }
 
     private static final String SHIFT = "⇧", DEL = "⌫", ENTER = "⏎", SPACE = "space", SYM = "?123",
-            ABC = "АБВ", LANG = "🌐", EMOJI = "☺", CLIP = "📋", VOICE = "🎤", SETTINGS = "⚙", MORE = "»";
+            ABC = "АБВ", LANG = "🌐", EMOJI = "☺", CLIP = "📋", VOICE = "🎤", SETTINGS = "⚙", MORE = "»",
+            CALC = "🧮", INSERT = "Вставить", EQUALS = "=";
+    private String expr = "";
     private static final String[] EMOJIS = {
         "😀 😂 🤣 😊 😍 😘 😎 🤔 😏 😴 😭 😡 🥺 😅 🙃 😉 🥰 😇 🤗 🤫 😱 🤯 🥳 😷",
         "👍 👎 👌 🙏 👏 💪 🤝 ✌ 🤞 👋 ❤️ 💔 🔥 ✨ 🎉 🎁 💯 ✅ ❌ ❓ ❗ 💤 👀 🫶",
@@ -35,7 +37,7 @@ public class KeyboardView extends View {
     private List<String> suggestions = new ArrayList<>();
 
     private boolean russian = true, shift, caps, secret;
-    private int panel, emojiPage;                 // 0 letters, 1 sym, 2 sym2, 3 emoji, 4 clipboard
+    private int panel, emojiPage;                 // 0 letters, 1 sym, 2 sym2, 3 emoji, 4 clipboard, 5 calculator
     private int mode, colorMode, hue, bright, speed;
     private boolean fxSnow, fxRain, fxGlint, numberRow;
     private long lastShift, lastFrame;
@@ -135,6 +137,14 @@ public class KeyboardView extends View {
                 for (int j = i; j < i + 8; j++) r.add(new Key(e[j], 1, null));
                 rows.add(r);
             }
+        } else if (panel == 5) {
+            rows.add(row("C ( ) ÷", ""));
+            rows.add(row("7 8 9 ×", ""));
+            rows.add(row("4 5 6 −", ""));
+            rows.add(row("1 2 3 +", ""));
+            List<Key> r = row("% 0 .", "");
+            r.add(new Key(DEL, 1, null));
+            rows.add(r);
         } else {
             for (String c : service.clips) {
                 List<Key> r = new ArrayList<>();
@@ -145,7 +155,10 @@ public class KeyboardView extends View {
         }
         List<Key> bottom = new ArrayList<>();
         bottom.add(new Key(panel == 0 ? SYM : ABC, 1.5f, null));
-        if (panel == 3) {
+        if (panel == 5) {
+            bottom.add(new Key(INSERT, 3, null));
+            bottom.add(new Key(EQUALS, 3, null));
+        } else if (panel == 3) {
             bottom.add(new Key(MORE, 1.5f, null));
             bottom.add(new Key(SPACE, 4, null));
             bottom.add(new Key(DEL, 1.5f, null));
@@ -155,14 +168,14 @@ public class KeyboardView extends View {
             bottom.add(new Key(SPACE, 4, null));
             bottom.add(new Key(".", 1, "?!,:;-@"));
         }
-        bottom.add(new Key(ENTER, 1.5f, null));
+        if (panel != 5) bottom.add(new Key(ENTER, 1.5f, null));
         rows.add(bottom);
 
         float w = getWidth(), top = barHeight(), h = (getHeight() - top) / rows.size();
         for (int i = 0; i < rows.size(); i++) {
             float total = 0, x = 0;
             for (Key k : rows.get(i)) total += k.weight;
-            float unit = w / Math.max(total, i == rows.size() - 1 || panel == 4 ? total : 10);
+            float unit = w / Math.max(total, i == rows.size() - 1 || panel >= 4 ? total : 10);
             x = (w - unit * total) / 2;
             for (Key k : rows.get(i)) {
                 k.row = i;
@@ -251,10 +264,14 @@ public class KeyboardView extends View {
             }
         }
 
-        String[] bar = suggestions.isEmpty() ? new String[]{EMOJI, CLIP, VOICE, SETTINGS}
+        String[] bar = suggestions.isEmpty() ? new String[]{EMOJI, CLIP, CALC, VOICE, SETTINGS}
                 : suggestions.toArray(new String[0]);
         p.setColor(0xFFF2F4FF);
         p.setTextSize(dp(18));
+        if (panel == 5) {
+            String result = Calc.eval(expr);
+            bar = new String[]{(expr.isEmpty() ? "0" : expr) + (result == null ? "" : "  = " + result)};
+        }
         for (int i = 0; i < bar.length; i++)
             c.drawText(bar[i], w * (i + 0.5f) / bar.length, barHeight() / 2 + dp(6), p);
         p.setColor(alpha(light(w / 2, 0, now), power));
@@ -335,7 +352,7 @@ public class KeyboardView extends View {
 
     private final Runnable repeat = new Runnable() {
         @Override public void run() {
-            service.delete();
+            erase();
             postDelayed(this, 55);
         }
     };
@@ -360,7 +377,7 @@ public class KeyboardView extends View {
                 down.put(id, k);
                 service.feedback(this);
                 if (!secret) press(k);
-                if (k.label.equals(DEL)) { service.delete(); postDelayed(repeat, 380); }
+                if (k.label.equals(DEL)) { erase(); postDelayed(repeat, 380); }
                 if (k.label.equals(SPACE)) { spaceX = x; cursorMoved = false; }
                 if (k.alt != null || k.label.equals(LANG)) {
                     longKey = k;
@@ -447,6 +464,23 @@ public class KeyboardView extends View {
         invalidate();
     }
 
+    private void erase() {
+        if (panel != 5) service.delete();
+        else if (!expr.isEmpty()) expr = expr.substring(0, expr.length() - 1);
+        invalidate();
+    }
+
+    private void calculate(String label) {
+        if (label.equals("C")) expr = "";
+        else if (label.equals(EQUALS) || label.equals(INSERT)) {
+            String result = Calc.eval(expr);
+            if (result == null) return;
+            if (label.equals(INSERT)) service.type(result);
+            else expr = result.replace('-', '−');
+        } else if (expr.length() < 40) expr += label;
+        invalidate();
+    }
+
     private void release(Key k) {
         switch (k.label) {
             case DEL: return;
@@ -469,7 +503,8 @@ public class KeyboardView extends View {
                 build();
                 return;
             default:
-                if (panel == 4) { if (!service.clips.isEmpty()) service.type(k.label); }
+                if (panel == 5) calculate(k.label);
+                else if (panel == 4) { if (!service.clips.isEmpty()) service.type(k.label); }
                 else if (panel == 3) service.type(k.label);
                 else commit(k.label);
         }
@@ -477,15 +512,17 @@ public class KeyboardView extends View {
 
     private void tapBar(float x) {
         service.feedback(this);
+        if (panel == 5) return;
         if (!suggestions.isEmpty()) {
             int n = suggestions.size();
             service.pick(suggestions.get(Math.min(n - 1, (int) (x / getWidth() * n))));
             return;
         }
-        switch (Math.min(3, (int) (x / getWidth() * 4))) {
+        switch (Math.min(4, (int) (x / getWidth() * 5))) {
             case 0: panel = 3; build(); break;
             case 1: panel = 4; build(); break;
-            case 2: service.voice(); break;
+            case 2: panel = 5; build(); break;
+            case 3: service.voice(); break;
             default: service.openSettings();
         }
     }
