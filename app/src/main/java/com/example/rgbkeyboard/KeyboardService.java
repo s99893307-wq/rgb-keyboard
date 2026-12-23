@@ -15,6 +15,7 @@ public class KeyboardService extends InputMethodService {
     private boolean secret, noLearn;
     private long lastSpace;
     Clips clips;
+    volatile Emoji emoji;
     private final Words russian = new Words(), english = new Words();
     private volatile boolean ready;
     private SharedPreferences pairs;
@@ -35,6 +36,10 @@ public class KeyboardService extends InputMethodService {
             load(russian, "ru.txt", BASE_RU);
             load(english, "en.txt", BASE_EN);
             ready = true;
+            android.graphics.Paint font = new android.graphics.Paint();
+            try (java.io.InputStream in = getAssets().open("emoji.txt")) {
+                emoji = Emoji.parse(in, font::hasGlyph);
+            } catch (java.io.IOException ignored) { }      // the view falls back to a short set
         }).start();
         clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
         clips = new Clips(getSharedPreferences("clips", MODE_PRIVATE));
@@ -197,6 +202,19 @@ public class KeyboardService extends InputMethodService {
         glided = shown.get(0);
         lastSpace = 0;
         ic.commitText(lead + glided + " ", 1);
+    }
+
+    List<String> recentEmoji() {
+        String saved = prefs.getString("recent", "");
+        return saved.isEmpty() ? new ArrayList<>() : new ArrayList<>(Arrays.asList(saved.split(" ")));
+    }
+
+    void typeEmoji(String s) {
+        List<String> recent = recentEmoji();
+        recent.remove(s);
+        recent.add(0, s);
+        prefs.edit().putString("recent", String.join(" ", recent.subList(0, Math.min(40, recent.size())))).apply();
+        type(s);
     }
 
     void type(String s) {

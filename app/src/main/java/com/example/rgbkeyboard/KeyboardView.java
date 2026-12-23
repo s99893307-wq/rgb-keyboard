@@ -27,7 +27,7 @@ public class KeyboardView extends View {
     private VelocityTracker velocity;
     private float scroll, listDownX, listDownY, listStartScroll;
     private int listPointer = -1;
-    private boolean scrolling, confirmClear, swiped;
+    private boolean scrolling, confirmClear;
     private static final String[] EMOJIS = {
         "😀 😂 🤣 😊 😍 😘 😎 🤔 😏 😴 😭 😡 🥺 😅 🙃 😉 🥰 😇 🤗 🤫 😱 🤯 🥳 😷",
         "👍 👎 👌 🙏 👏 💪 🤝 ✌ 🤞 👋 ❤️ 💔 🔥 ✨ 🎉 🎁 💯 ✅ ❌ ❓ ❗ 💤 👀 🫶",
@@ -44,7 +44,8 @@ public class KeyboardView extends View {
     private List<String> suggestions = new ArrayList<>();
 
     private boolean russian = true, shift, caps, secret;
-    private int panel, emojiPage;                 // 0 letters, 1 sym, 2 sym2, 3 emoji, 4 clipboard, 5 calculator
+    private int panel, emojiPage;
+    private List<String> recent = new ArrayList<>();   // panels: 0 letters, 1 sym, 2 sym2, 3 emoji, 4 clipboard, 5 calculator
     private int mode, colorMode, hue, bright, speed;
     private boolean fxSnow, fxRain, fxGlint, numberRow;
     private long lastShift, lastFrame;
@@ -139,6 +140,7 @@ public class KeyboardView extends View {
         popup = null;
         removeCallbacks(longPress);
         removeCallbacks(repeat);
+        removeCallbacks(emojiHold);
         List<List<Key>> rows = new ArrayList<>();
         if (panel == 0) {
             if (numberRow) rows.add(row("1 2 3 4 5 6 7 8 9 0", "!¹½ @²⅓ #³¾ $⁴¼ %‰⁵ ^⁶ &⁷ *⁸• (⁹<[{ )⁰>]}"));
@@ -176,13 +178,6 @@ public class KeyboardView extends View {
             List<Key> last = rows.get(rows.size() - 1);
             last.add(0, new Key(MORE, 1.4f, null));
             last.add(new Key(DEL, 1.4f, null));
-        } else if (panel == 3) {
-            String[] e = EMOJIS[emojiPage].split(" ");
-            for (int i = 0; i < e.length; i += 8) {
-                List<Key> r = new ArrayList<>();
-                for (int j = i; j < i + 8; j++) r.add(new Key(e[j], 1, null));
-                rows.add(r);
-            }
         } else if (panel == 5) {
             rows.add(row("C ( ) ÷", ""));
             rows.add(row("7 8 9 ×", ""));
@@ -214,7 +209,7 @@ public class KeyboardView extends View {
         if (panel != 5) bottom.add(new Key(ENTER, 1.5f, null));
         rows.add(bottom);
 
-        float w = getWidth(), top = panel == 4 ? getHeight() - dp(54) : barHeight(),
+        float w = getWidth(), top = panel == 3 || panel == 4 ? getHeight() - dp(54) : barHeight(),
                 h = (getHeight() - top) / rows.size();
         for (int i = 0; i < rows.size(); i++) {
             float total = 0, x = 0;
@@ -314,6 +309,7 @@ public class KeyboardView extends View {
             c.restore();
         }
 
+        if (panel == 3) drawEmoji(c, w);
         if (panel == 4) drawClips(c, w, now);
         drawToolbar(c, w, now);
         drawSuggestions(c, w, now);
@@ -457,13 +453,16 @@ public class KeyboardView extends View {
             return;
         }
         if (panel == 3) {
-            String[] tabs = {"😀 Лица", "👍 Жесты", "🐶 Разное"};
-            p.setTextSize(dp(15));
-            for (int i = 0; i < 3; i++) {
-                p.setColor(i == emojiPage ? alpha(light(w / 2, top, now), 0.35f) : 0xFF1C1E27);
-                c.drawRoundRect(w * i / 3 + dp(3), top, w * (i + 1) / 3 - dp(3), bottom, dp(10), dp(10), p);
+            String[] tabs = {"🕘", "😀", "👋", "🐶", "🍎", "✈️", "⚽", "💡", "❤️", "🏁"};
+            int n = pages();
+            p.setTextSize(dp(18));
+            for (int i = 0; i < n; i++) {
+                if (i == emojiPage) {
+                    p.setColor(alpha(light(w / 2, top, now), 0.35f));
+                    c.drawRoundRect(w * i / n + dp(1), top, w * (i + 1) / n - dp(1), bottom, dp(10), dp(10), p);
+                }
                 p.setColor(0xFFF2F4FF);
-                c.drawText(tabs[i], w * (i + 0.5f) / 3, mid, p);
+                c.drawText(tabs[i], w * (i + 0.5f) / n, mid, p);
             }
             return;
         }
@@ -503,8 +502,68 @@ public class KeyboardView extends View {
     private float listBottom() { return getHeight() - dp(56); }
 
     private float maxScroll() {
-        return Math.max(0, service.clips.items.size() * itemHeight() - (listBottom() - barHeight()));
+        float content = panel == 3 ? (emojiList().size() + 7) / 8 * cellHeight()
+                : service.clips.items.size() * itemHeight();
+        return Math.max(0, content - (listBottom() - barHeight()));
     }
+
+    /* ---------- emoji grid: page 0 is recent, the rest are groups ---------- */
+
+    private float cellHeight() { return dp(46); }
+
+    private int pages() {
+        Emoji all = service.emoji;
+        return 1 + (all != null ? all.groups.size() : EMOJIS.length);
+    }
+
+    private List<String> emojiList() {
+        if (emojiPage == 0) return recent;
+        Emoji all = service.emoji;
+        if (all != null) return all.groups.get(Math.min(emojiPage, all.groups.size()) - 1);
+        return Arrays.asList(EMOJIS[Math.min(emojiPage, EMOJIS.length) - 1].split(" "));
+    }
+
+    private void drawEmoji(Canvas c, float w) {
+        if (scroller.computeScrollOffset()) scroll = scroller.getCurrY();
+        scroll = Math.max(0, Math.min(scroll, maxScroll()));
+        List<String> list = emojiList();
+        c.save();
+        c.clipRect(0, barHeight(), w, listBottom());
+        p.setColor(0xFFFFFFFF);
+        if (list.isEmpty()) {
+            p.setColor(0xFF9298AD);
+            p.setTextSize(dp(15));
+            c.drawText("Здесь появятся недавние", w / 2, barHeight() + dp(60), p);
+        }
+        p.setTextSize(dp(26));
+        for (int i = (int) (scroll / cellHeight()) * 8; i < list.size(); i++) {
+            float top = barHeight() + i / 8 * cellHeight() - scroll;
+            if (top > listBottom()) break;
+            c.drawText(list.get(i), (i % 8 + 0.5f) * w / 8, top + dp(33), p);
+        }
+        c.restore();
+    }
+
+    private int cellAt(float x, float y) {
+        int i = (int) ((y - barHeight() + scroll) / cellHeight()) * 8 + Math.min(7, (int) (x / getWidth() * 8));
+        return i >= 0 && i < emojiList().size() ? i : -1;
+    }
+
+    private final Runnable emojiHold = new Runnable() {
+        @Override public void run() {
+            int i = listPointer < 0 || scrolling ? -1 : cellAt(listDownX, listDownY);
+            Emoji all = service.emoji;
+            List<String> tones = i < 0 || all == null ? null : all.tones(emojiList().get(i));
+            if (tones == null) return;
+            longKey = new Key("", 1, null);
+            float cell = getWidth() / 8f, top = barHeight() + i / 8 * cellHeight() - scroll;
+            longKey.r.set(i % 8 * cell, top, (i % 8 + 1) * cell, top + cellHeight());
+            popup = tones.toArray(new String[0]);
+            popupIndex = 0;
+            popupAt = SystemClock.uptimeMillis();
+            invalidate();
+        }
+    };
 
     private void drawClips(Canvas c, float w, long now) {
         if (scroller.computeScrollOffset()) scroll = scroller.getCurrY();
@@ -562,7 +621,7 @@ public class KeyboardView extends View {
     private boolean onListTouch(MotionEvent e) {
         int action = e.getActionMasked(), i = e.getActionIndex();
         if (listPointer < 0) {
-            if (panel != 4 || action != MotionEvent.ACTION_DOWN && action != MotionEvent.ACTION_POINTER_DOWN
+            if (panel != 3 && panel != 4 || action != MotionEvent.ACTION_DOWN && action != MotionEvent.ACTION_POINTER_DOWN
                     || e.getY(i) < barHeight() || e.getY(i) > listBottom()) return false;
             listPointer = e.getPointerId(i);
             listDownX = e.getX(i);
@@ -572,6 +631,8 @@ public class KeyboardView extends View {
             scroller.forceFinished(true);
             velocity = VelocityTracker.obtain();
             velocity.addMovement(e);
+            popup = null;
+            if (panel == 3) postDelayed(emojiHold, 350);
             return true;
         }
         int j = e.findPointerIndex(listPointer);
@@ -579,12 +640,38 @@ public class KeyboardView extends View {
         velocity.addMovement(e);
         float y = e.getY(j);
         if (action == MotionEvent.ACTION_MOVE) {
-            if (Math.abs(y - listDownY) > dp(8)) scrolling = true;
+            float dx = e.getX(j) - listDownX;
+            if (popup != null) {                              // choosing a skin tone
+                if (Math.abs(dx) > dp(12))
+                    popupIndex = Math.max(0, Math.min(popup.length - 1, (int) ((e.getX(j) - popupRect().left) / dp(40))));
+                invalidate();
+                return true;
+            }
+            if (panel == 3 && !scrolling && Math.abs(dx) > dp(60) && Math.abs(dx) > Math.abs(y - listDownY) * 1.5f) {
+                velocity.recycle();
+                velocity = null;
+                emoji(emojiPage + (dx < 0 ? 1 : -1));       // build() ends the gesture
+                return true;
+            }
+            if (Math.abs(y - listDownY) > dp(8)) {
+                scrolling = true;
+                removeCallbacks(emojiHold);
+            }
             if (scrolling) scroll = Math.max(0, Math.min(maxScroll(), listStartScroll + listDownY - y));
         } else if (action == MotionEvent.ACTION_CANCEL || e.getPointerId(i) == listPointer
                 && (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP)) {
-            if (action != MotionEvent.ACTION_CANCEL) {
-                if (!scrolling) tapClip(listDownX, listDownY);
+            removeCallbacks(emojiHold);
+            if (popup != null) {
+                if (action != MotionEvent.ACTION_CANCEL) service.typeEmoji(popup[popupIndex]);
+                popup = null;
+            } else if (action != MotionEvent.ACTION_CANCEL) {
+                if (!scrolling && panel == 3) {
+                    int cell = cellAt(listDownX, listDownY);
+                    if (cell >= 0) {
+                        service.feedback(this);
+                        service.typeEmoji(emojiList().get(cell));
+                    }
+                } else if (!scrolling) tapClip(listDownX, listDownY);
                 else {
                     velocity.computeCurrentVelocity(1000);
                     scroller.fling(0, (int) scroll, 0, (int) -velocity.getYVelocity(listPointer),
@@ -600,7 +687,7 @@ public class KeyboardView extends View {
     }
 
     private void emoji(int page) {
-        emojiPage = (page + EMOJIS.length) % EMOJIS.length;
+        emojiPage = (page + pages()) % pages();
         build();
     }
 
@@ -653,7 +740,6 @@ public class KeyboardView extends View {
                 }
                 down.put(id, k);
                 downX = x;
-                swiped = false;
                 downY = y;
                 glidePointer = id;
                 service.feedback(this);
@@ -673,12 +759,6 @@ public class KeyboardView extends View {
                     Key k = down.get(pid);
                     if (k == null) continue;
                     float mx = e.getX(j), my = e.getY(j);
-                    if (panel == 3 && !swiped && pid == glidePointer && Math.abs(mx - downX) > dp(60)
-                            && Math.abs(mx - downX) > Math.abs(my - downY) * 1.5f) {
-                        swiped = true;
-                        emoji(emojiPage + (mx < downX ? 1 : -1));   // build() drops the held key
-                        return true;
-                    }
                     if (!gliding && glide && !secret && panel == 0 && popup == null && pid == glidePointer
                             && e.getPointerCount() == 1 && isLetter(k)
                             && Math.hypot(mx - downX, my - downY) > k.r.width() * 0.6f && find(mx, my) != k) {
@@ -847,7 +927,6 @@ public class KeyboardView extends View {
                 return;
             default:
                 if (panel == 5) calculate(k.label);
-                else if (panel == 3) service.type(k.label);
                 else commit(k.label);
         }
     }
@@ -855,7 +934,7 @@ public class KeyboardView extends View {
     private void tapBar(float x, float y) {
         service.feedback(this);
         if (y >= toolHeight()) {
-            if (panel == 3) { emoji((int) (x / getWidth() * 3)); return; }
+            if (panel == 3) { emoji((int) (x / getWidth() * pages())); return; }
             if (panel == 4) {
                 if (x < getWidth() * 0.45f) return;
                 if (confirmClear) service.clips.clearUnpinned();
@@ -870,7 +949,12 @@ public class KeyboardView extends View {
             return;
         }
         switch (Math.min(3, (int) (x / getWidth() * 4))) {
-            case 0: panel = 3; build(); break;
+            case 0:
+                recent = service.recentEmoji();
+                emojiPage = recent.isEmpty() ? 1 : 0;
+                panel = 3;
+                build();
+                break;
             case 1: panel = 4; build(); break;
             case 2: panel = 5; build(); break;
             default: service.openSettings();

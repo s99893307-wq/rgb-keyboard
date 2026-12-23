@@ -15,6 +15,7 @@ jobs:
           base=https://raw.githubusercontent.com/hermitdave/FrequencyWords/master/content/2018
           curl -fsSL $base/ru/ru_50k.txt -o app/src/main/assets/ru.txt
           curl -fsSL $base/en/en_50k.txt -o app/src/main/assets/en.txt
+          curl -fsSL https://unicode.org/Public/emoji/latest/emoji-test.txt -o app/src/main/assets/emoji.txt
       - run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
         with:
