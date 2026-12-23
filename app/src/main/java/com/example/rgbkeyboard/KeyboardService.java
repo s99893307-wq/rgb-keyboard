@@ -3,7 +3,6 @@ package com.example.rgbkeyboard;
 import android.content.*;
 import android.inputmethodservice.InputMethodService;
 import android.media.AudioManager;
-import android.os.Build;
 import android.text.InputType;
 import android.view.*;
 import android.view.inputmethod.*;
@@ -263,17 +262,6 @@ public class KeyboardService extends InputMethodService {
                 && action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED)
             ic.performEditorAction(action);
         else sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER);
-    }
-
-    void voice() {
-        InputMethodManager m = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
-        for (InputMethodInfo i : m.getEnabledInputMethodList())
-            for (InputMethodSubtype s : m.getEnabledInputMethodSubtypeList(i, true))
-                if ("voice".equals(s.getMode()) && Build.VERSION.SDK_INT >= 28) {
-                    switchInputMethod(i.getId(), s);
-                    return;
-                }
-        picker();
     }
 
     void picker() { ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).showInputMethodPicker(); }

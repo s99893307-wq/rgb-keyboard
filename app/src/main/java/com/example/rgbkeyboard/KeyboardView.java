@@ -19,7 +19,7 @@ public class KeyboardView extends View {
     private static final class Ripple { float x, y; long t; }
 
     private static final String SHIFT = "⇧", DEL = "⌫", ENTER = "⏎", SPACE = "space", SYM = "?123",
-            ABC = "АБВ", LANG = "🌐", EMOJI = "☺", CLIP = "📋", VOICE = "🎤", SETTINGS = "⚙", MORE = "»",
+            ABC = "АБВ", LANG = "🌐", EMOJI = "☺", CLIP = "📋", MORE = "»",
             CALC = "🧮", INSERT = "Вставить", EQUALS = "=",
             PREV = "«";
     private String expr = "";
@@ -141,15 +141,23 @@ public class KeyboardView extends View {
         removeCallbacks(repeat);
         List<List<Key>> rows = new ArrayList<>();
         if (panel == 0) {
-            if (numberRow) rows.add(row("1 2 3 4 5 6 7 8 9 0", "! @ # $ % ^ & * ( )"));
+            if (numberRow) rows.add(row("1 2 3 4 5 6 7 8 9 0", "!¹½ @²⅓ #³¾ $⁴¼ %‰⁵ ^⁶ &⁷ *⁸• (⁹<[{ )⁰>]}"));
             if (russian) {
-                rows.add(row("й ц у к е н г ш щ з х", "- - - - ё - - - - - -"));
-                rows.add(row("ф ы в а п р о л д ж э", ""));
-                rows.add(row("я ч с м и т ь б ю", "- - - - - - ъ"));
+                rows.add(row("й ц у к е н г ш щ з х", "%‰ ^° ~≈ |¦ ё€ =≠± <≤« >≥» [{ ]} \\/"));
+                rows.add(row("ф ы в а п р о л д ж э", "@ #№ ₽$€£¥ _ &§ -—– +± (< )> /÷ *×•"));
+                rows.add(row("я ч с м и т ь б ю", "\"„“” '‘’` :© ;™ !¡ ?¿ ъ… ,«< .»>"));
             } else {
-                rows.add(row("q w e r t y u i o p", "- - èéê - - - ùúû ìíî òóô"));
-                rows.add(row("a s d f g h j k l", "àáâ ß"));
-                rows.add(row("z x c v b n m", "- - ç - - ñ"));
+                rows.add(row("q w e r t y u i o p", "%‰ ^° ~èéêë€ |® =™ <¥ >ùúûü {ìíîï }òóôö \\[]"));
+                rows.add(row("a s d f g h j k l", "@àáâä #ß$§ &₽ *×• -—–_ +± (<« )>» /÷"));
+                rows.add(row("z x c v b n m", "_ \"„“” 'ç© :✓ ;• !¡ñ ?¿…"));
+            }
+            if (!numberRow) {                      // digits move to the top letter row
+                List<Key> first = rows.get(0);
+                for (int n = 0; n < 10; n++) {
+                    Key k = first.get(n);
+                    String digit = String.valueOf((n + 1) % 10);
+                    first.set(n, new Key(k.label, 1, k.label.equals("е") ? k.alt + digit : digit + k.alt));
+                }
             }
             List<Key> last = rows.get(rows.size() - 1);
             last.add(0, new Key(SHIFT, 1.4f, null));
@@ -382,13 +390,13 @@ public class KeyboardView extends View {
     }
 
     private void drawToolbar(Canvas c, float w, long now) {
-        String[] icons = {"😀", "📋", "🧮", "🎤", "⚙"};
-        String[] names = {"Эмодзи", "Буфер", "Счёт", "Голос", "Настройки"};
-        for (int i = 0; i < 5; i++) {
-            float x = w * (i + 0.5f) / 5;
+        String[] icons = {"😀", "📋", "🧮", "⚙"};
+        String[] names = {"Эмодзи", "Буфер", "Счёт", "Настройки"};
+        for (int i = 0; i < 4; i++) {
+            float x = w * (i + 0.5f) / 4;
             if (panel == i + 3 && i < 3) {
                 p.setColor(alpha(light(x, 0, now), 0.3f));
-                c.drawRoundRect(w * i / 5 + dp(4), dp(4), w * (i + 1) / 5 - dp(4), toolHeight() - dp(2), dp(12), dp(12), p);
+                c.drawRoundRect(w * i / 4 + dp(4), dp(4), w * (i + 1) / 4 - dp(4), toolHeight() - dp(2), dp(12), dp(12), p);
             }
             p.setColor(0xFFF2F4FF);
             p.setTextSize(dp(19));
@@ -650,6 +658,7 @@ public class KeyboardView extends View {
                             press(under);
                         }
                     } else if (popup != null && pid == popupPointer) {
+                        if (Math.abs(mx - downX) < dp(12)) continue;
                         RectF r = popupRect();
                         popupIndex = Math.max(0, Math.min(popup.length - 1,
                                 (int) ((e.getX(j) - r.left) / dp(40))));
@@ -820,11 +829,10 @@ public class KeyboardView extends View {
             if (i < suggestions.size()) service.pick(suggestions.get(i));
             return;
         }
-        switch (Math.min(4, (int) (x / getWidth() * 5))) {
+        switch (Math.min(3, (int) (x / getWidth() * 4))) {
             case 0: panel = 3; build(); break;
             case 1: panel = 4; build(); break;
             case 2: panel = 5; build(); break;
-            case 3: service.voice(); break;
             default: service.openSettings();
         }
     }
