@@ -16,17 +16,38 @@ public class KeyboardService extends InputMethodService {
     private boolean secret, noLearn;
     private long lastSpace;
     final List<String> clips = new ArrayList<>();
+    private final Words russian = new Words(), english = new Words();
+    private volatile boolean ready;
+    private SharedPreferences pairs;
+    private String glided;                        // word just entered by swipe
+    private List<String> alternatives;
 
-    private static final String BASE = "привет пока спасибо пожалуйста хорошо сегодня завтра вчера когда почему "
-        + "конечно сейчас можно нужно буду будет очень только если чтобы потом давай ладно понятно "
-        + "hello thanks please good today tomorrow when what where yes okay great because about would";
+    private static final String BASE_RU = "я в не и что это на привет пока спасибо пожалуйста хорошо сегодня завтра "
+        + "вчера когда почему конечно сейчас можно нужно буду будет очень только если чтобы потом давай ладно";
+    private static final String BASE_EN = "i the and you to a hello thanks please good today tomorrow when what "
+        + "where yes okay great because about would";
 
     @Override public void onCreate() {
         super.onCreate();
         prefs = getSharedPreferences("settings", MODE_PRIVATE);
         words = getSharedPreferences("words", MODE_PRIVATE);
+        pairs = getSharedPreferences("pairs", MODE_PRIVATE);
+        new Thread(() -> {
+            load(russian, "ru.txt", BASE_RU);
+            load(english, "en.txt", BASE_EN);
+            ready = true;
+        }).start();
         clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
         clipboard.addPrimaryClipChangedListener(this::readClip);
+    }
+
+    /* The full dictionary is added by the build; a short list stands in without it. */
+    private void load(Words target, String file, String base) {
+        try (java.io.InputStream in = getAssets().open(file)) {
+            target.load(in);
+        } catch (java.io.IOException e) {
+            for (String w : base.split(" ")) target.add(w);
+        }
     }
 
     /* History lives in memory only; clips marked sensitive are skipped. */
@@ -63,7 +84,15 @@ public class KeyboardService extends InputMethodService {
         readClip();
         boolean numeric = cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE
                 || cls == InputType.TYPE_CLASS_DATETIME;
-        view.start(prefs, numeric, secret);
+        int action = info.imeOptions & EditorInfo.IME_MASK_ACTION;
+        String enter = (info.imeOptions & EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0 ? "⏎"
+                : action == EditorInfo.IME_ACTION_SEARCH ? "Найти"
+                : action == EditorInfo.IME_ACTION_SEND ? "Отпр."
+                : action == EditorInfo.IME_ACTION_GO ? "Перейти"
+                : action == EditorInfo.IME_ACTION_NEXT ? "Далее"
+                : action == EditorInfo.IME_ACTION_DONE ? "Готово" : "⏎";
+        glided = null;
+        view.start(prefs, numeric, secret, enter);
         updateState();
     }
 
@@ -77,7 +106,60 @@ public class KeyboardService extends InputMethodService {
         EditorInfo info = getCurrentInputEditorInfo();
         if (view == null || ic == null || info == null) return;
         view.autoShift(prefs.getBoolean("autocap", true) && ic.getCursorCapsMode(info.inputType) != 0);
-        view.setSuggestions(suggest(currentWord()));
+        view.setSuggestions(suggestions(ic));
+    }
+
+    private List<String> suggestions(InputConnection ic) {
+        if (secret || !prefs.getBoolean("suggest", true)) return new ArrayList<>();
+        if (glided != null) {
+            CharSequence b = ic.getTextBeforeCursor(glided.length() + 1, 0);
+            if (b != null && b.toString().equals(glided + " ")) return alternatives;
+            glided = null;
+        }
+        String typed = currentWord();
+        if (typed.isEmpty()) return nextWords();
+        String low = typed.toLowerCase();
+        Words dictionary = low.matches(".*[а-яё].*") ? russian : english;
+        List<String> found = ready ? dictionary.suggest(low, learned()) : new ArrayList<>(Collections.singletonList(low));
+        List<String> out = new ArrayList<>();
+        for (String w : found) out.add(Character.isUpperCase(typed.charAt(0)) ? capital(w) : w);
+        return out;
+    }
+
+    private Map<String, Integer> learned() {
+        Map<String, Integer> map = new HashMap<>();
+        for (Map.Entry<String, ?> e : words.getAll().entrySet()) map.put(e.getKey(), (Integer) e.getValue());
+        return map;
+    }
+
+    /* Words that have followed the previous one, topped up with common ones. */
+    private List<String> nextWords() {
+        String previous = previousWord(0) + " ";
+        Map<String, Integer> after = new HashMap<>();
+        for (Map.Entry<String, ?> e : pairs.getAll().entrySet())
+            if (previous.length() > 1 && e.getKey().startsWith(previous))
+                after.put(e.getKey().substring(previous.length()), (Integer) e.getValue());
+        List<String> out = new ArrayList<>(after.keySet());
+        out.sort((x, y) -> after.get(y) - after.get(x));
+        for (String w : view.isRussian() ? new String[]{"я", "и", "в"} : new String[]{"I", "the", "and"})
+            if (!out.contains(w)) out.add(w);
+        return new ArrayList<>(out.subList(0, 3));
+    }
+
+    /* The word before the cursor, skipping the given number of characters and trailing spaces. */
+    private String previousWord(int skip) {
+        InputConnection ic = getCurrentInputConnection();
+        CharSequence s = ic == null ? null : ic.getTextBeforeCursor(80, 0);
+        if (s == null) return "";
+        int end = Math.max(0, s.length() - skip);
+        while (end > 0 && s.charAt(end - 1) == ' ') end--;
+        int start = end;
+        while (start > 0 && Character.isLetter(s.charAt(start - 1))) start--;
+        return s.subSequence(start, end).toString().toLowerCase();
+    }
+
+    private static String capital(String w) {
+        return w.isEmpty() ? w : Character.toUpperCase(w.charAt(0)) + w.substring(1);
     }
 
     private String currentWord() {
@@ -90,35 +172,41 @@ public class KeyboardService extends InputMethodService {
         return s.subSequence(i, s.length()).toString();
     }
 
-    private List<String> suggest(String prefix) {
-        List<String> out = new ArrayList<>();
-        if (prefix.isEmpty() || !prefs.getBoolean("suggest", true)) return out;
-        String p = prefix.toLowerCase();
-        Map<String, Integer> found = new HashMap<>();
-        for (String w : BASE.split(" ")) found.put(w, 1);
-        for (Map.Entry<String, ?> e : words.getAll().entrySet())
-            found.put(e.getKey(), 1 + (Integer) e.getValue());
-        List<String> all = new ArrayList<>(found.keySet());
-        all.sort((x, y) -> found.get(y) - found.get(x));
-        for (String w : all) {
-            if (w.startsWith(p) && !w.equals(p)) {
-                out.add(Character.isUpperCase(prefix.charAt(0))
-                        ? Character.toUpperCase(w.charAt(0)) + w.substring(1) : w);
-                if (out.size() == 3) break;
-            }
-        }
-        return out;
-    }
-
     private void learn() {
         String w = currentWord().toLowerCase();
-        if (!noLearn && w.length() > 2) words.edit().putInt(w, words.getInt(w, 0) + 1).apply();
+        if (noLearn || w.isEmpty()) return;
+        if (w.length() > 2) words.edit().putInt(w, words.getInt(w, 0) + 1).apply();
+        String before = previousWord(w.length());
+        if (!before.isEmpty()) pairs.edit().putInt(before + " " + w, pairs.getInt(before + " " + w, 0) + 1).apply();
+    }
+
+    void glide(List<float[]> path, Map<Character, float[]> keys, float unit,
+               boolean isRussian, boolean upper, boolean allCaps) {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null || !ready) return;
+        List<String> found = (isRussian ? russian : english).swipe(path, keys, unit);
+        if (found.isEmpty()) return;
+        List<String> shown = new ArrayList<>();
+        for (String w : found) shown.add(allCaps ? w.toUpperCase() : upper ? capital(w) : w);
+        for (String w : new String[]{"и", "в", "не"})        // always three choices
+            if (shown.size() < 3 && !shown.contains(w)) shown.add(w);
+        CharSequence b = ic.getTextBeforeCursor(1, 0);
+        String lead = b != null && b.length() == 1 && Character.isLetterOrDigit(b.charAt(0)) ? " " : "";
+        alternatives = shown;
+        glided = shown.get(0);
+        lastSpace = 0;
+        ic.commitText(lead + glided + " ", 1);
     }
 
     void type(String s) {
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
-        if (s.length() == 1 && ".,!?".contains(s)) learn();
+        if (s.length() == 1 && ".,!?:;".contains(s)) {
+            CharSequence b = ic.getTextBeforeCursor(1, 0);
+            if (glided != null && b != null && b.toString().equals(" ")) ic.deleteSurroundingText(1, 0);
+            else learn();
+        }
+        glided = null;
         ic.commitText(s, 1);
     }
 
@@ -126,6 +214,12 @@ public class KeyboardService extends InputMethodService {
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
         long now = System.currentTimeMillis();
+        if (glided != null) {                 // the swiped word already has its space
+            glided = null;
+            lastSpace = now;
+            updateState();
+            return;
+        }
         CharSequence b = ic.getTextBeforeCursor(2, 0);
         if (now - lastSpace < 600 && b != null && b.length() == 2
                 && Character.isLetterOrDigit(b.charAt(0)) && b.charAt(1) == ' ') {
@@ -143,14 +237,15 @@ public class KeyboardService extends InputMethodService {
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
         ic.beginBatchEdit();
-        ic.deleteSurroundingText(currentWord().length(), 0);
+        ic.deleteSurroundingText(glided != null ? glided.length() + 1 : currentWord().length(), 0);
+        glided = null;
         ic.commitText(word, 1);
         learn();
         ic.commitText(" ", 1);
         ic.endBatchEdit();
     }
 
-    void delete() { sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL); }
+    void delete() { glided = null; sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL); }
 
     void moveCursor(int dir) {
         sendDownUpKeyEvents(dir < 0 ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_RIGHT);

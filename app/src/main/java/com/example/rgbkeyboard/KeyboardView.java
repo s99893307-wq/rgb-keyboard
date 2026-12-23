@@ -12,7 +12,7 @@ public class KeyboardView extends View {
         final float weight;
         final RectF r = new RectF();
         int row;
-        float heat;
+        float heat, press;
         Key(String label, float weight, String alt) { this.label = label; this.weight = weight; this.alt = alt; }
     }
     private static final class Ripple { float x, y; long t; }
@@ -45,8 +45,14 @@ public class KeyboardView extends View {
     private Key longKey;
     private String[] popup;
     private int popupIndex, popupPointer = -1;
-    private float spaceX;
-    private boolean cursorMoved;
+    private float spaceX, downX, downY;
+    private boolean cursorMoved, gliding, anim = true, glide = true;
+    private final List<float[]> path = new ArrayList<>();
+    private final List<float[]> trail = new ArrayList<>();     // x, y, time
+    private int glidePointer = -1;
+    private Key glideKey;
+    private long panelAt, suggestAt, popupAt;
+    private String enterLabel = ENTER;
 
     public KeyboardView(KeyboardService s) {
         super(s);
@@ -55,8 +61,11 @@ public class KeyboardView extends View {
             for (float[] q : set) for (int i = 0; i < 4; i++) q[i] = random.nextFloat();
     }
 
-    void start(SharedPreferences pr, boolean numeric, boolean isSecret) {
+    void start(SharedPreferences pr, boolean numeric, boolean isSecret, String enter) {
         secret = isSecret;
+        enterLabel = enter;
+        anim = pr.getBoolean("anim", true);
+        glide = pr.getBoolean("glide", true);
         mode = pr.getInt("mode", 1);
         colorMode = pr.getInt("colorMode", 1);
         hue = pr.getInt("hue", 190);
@@ -73,10 +82,24 @@ public class KeyboardView extends View {
     }
 
     void autoShift(boolean on) { if (!caps && down.isEmpty() && shift != on) { shift = on; invalidate(); } }
-    void setSuggestions(List<String> s) { suggestions = s; invalidate(); }
+    boolean isRussian() { return russian; }
+
+    void setSuggestions(List<String> s) {
+        if (!s.equals(suggestions)) suggestAt = SystemClock.uptimeMillis();
+        suggestions = s;
+        invalidate();
+    }
+
+    /** 0..1 progress of an animation that began at the given time. */
+    private float ease(long since, int millis) {
+        if (!anim) return 1;
+        float t = Math.min(1, (SystemClock.uptimeMillis() - since) / (float) millis);
+        return 1 - (1 - t) * (1 - t) * (1 - t);
+    }
 
     private float dp(float v) { return v * density; }
-    private float barHeight() { return dp(48); }
+    private float barHeight() { return dp(94); }
+    private float toolHeight() { return dp(50); }
 
     @Override protected void onMeasure(int w, int h) {
         setMeasuredDimension(MeasureSpec.getSize(w), (int) (barHeight() + dp(numberRow ? 266 : 224)));
@@ -98,6 +121,9 @@ public class KeyboardView extends View {
     private void build() {
         keys.clear();
         down.clear();
+        gliding = false;
+        path.clear();
+        panelAt = SystemClock.uptimeMillis();
         popup = null;
         removeCallbacks(longPress);
         removeCallbacks(repeat);
@@ -230,52 +256,66 @@ public class KeyboardView extends View {
         p.setTextAlign(Paint.Align.CENTER);
         float power = bright / 100f;
 
+        float in = ease(panelAt, 220);
         for (Key k : keys) {
-            if (down.containsValue(k)) k.heat = 1;
+            boolean held = down.containsValue(k) && !gliding || gliding && k == glideKey;
+            if (held) k.heat = 1;
             else k.heat = Math.max(0, k.heat - dt * (0.5f + speed / 50f));
+            float target = held ? 1 : 0;
+            k.press = anim ? k.press + (target - k.press) * Math.min(1, dt * (held ? 30 : 12)) : target;
             int col = light(k.r.centerX(), k.r.centerY(), now);
-            float v = level(k, now) * power;
+            float v = level(k, now) * power * in;
+            c.save();
+            c.translate(0, (1 - in) * dp(14));
+            float scale = 1 - 0.09f * k.press;
+            c.scale(scale, scale, k.r.centerX(), k.r.centerY());
             p.setStyle(Paint.Style.STROKE);
             for (int i = 3; i >= 1; i--) {            // soft halo
                 p.setStrokeWidth(dp(i * 2));
                 p.setColor(alpha(col, v * 0.22f));
-                c.drawRoundRect(k.r, dp(8), dp(8), p);
+                c.drawRoundRect(k.r, dp(9), dp(9), p);
             }
             p.setStyle(Paint.Style.FILL);
-            p.setColor(down.containsValue(k) ? 0xFF3A3D4C : 0xFF1C1E27);
-            c.drawRoundRect(k.r, dp(8), dp(8), p);
-            p.setColor(alpha(col, v * 0.18f));
-            c.drawRoundRect(k.r, dp(8), dp(8), p);
+            p.setColor(alpha(0x1C1E27, in));
+            c.drawRoundRect(k.r, dp(9), dp(9), p);
+            p.setColor(alpha(col, v * 0.18f + 0.4f * k.press));
+            c.drawRoundRect(k.r, dp(9), dp(9), p);
 
-            String s = k.label.equals(SPACE) ? (russian ? "Русский" : "English") : k.label;
+            String s = k.label.equals(SPACE) ? (russian ? "‹ Русский ›" : "‹ English ›") : k.label;
+            if (k.label.equals(ENTER)) s = enterLabel;
             if (shift && panel == 0 && s.length() == 1) s = s.toUpperCase();
             if (k.label.equals(SHIFT) && caps) s = "⇪";
-            p.setColor(k.label.equals(SHIFT) && shift ? col : 0xFFF2F4FF);
-            p.setTextSize(dp(k.label.equals(SPACE) || s.length() > 4 ? 14 : 21));
+            p.setColor(alpha(k.label.equals(SHIFT) && shift ? col : 0xF2F4FF, in));
+            p.setTextSize(dp(k.label.equals(SPACE) || s.length() > 2 ? 14 : 22));
             if (panel == 4) {
                 s = s.replace('\n', ' ');
                 if (s.length() > 40) s = s.substring(0, 40) + "…";
             }
             c.drawText(s, k.r.centerX(), k.r.centerY() - (p.ascent() + p.descent()) / 2, p);
             if (k.alt != null && panel == 0) {
-                p.setColor(0x88FFFFFF);
+                p.setColor(alpha(0xFFFFFF, 0.5f * in));
                 p.setTextSize(dp(10));
                 c.drawText(k.alt.substring(0, 1), k.r.right - dp(7), k.r.top + dp(11), p);
             }
+            c.restore();
         }
 
-        String[] bar = suggestions.isEmpty() ? new String[]{EMOJI, CLIP, CALC, VOICE, SETTINGS}
-                : suggestions.toArray(new String[0]);
-        p.setColor(0xFFF2F4FF);
-        p.setTextSize(dp(18));
-        if (panel == 5) {
-            String result = Calc.eval(expr);
-            bar = new String[]{(expr.isEmpty() ? "0" : expr) + (result == null ? "" : "  = " + result)};
-        }
-        for (int i = 0; i < bar.length; i++)
-            c.drawText(bar[i], w * (i + 0.5f) / bar.length, barHeight() / 2 + dp(6), p);
+        drawToolbar(c, w, now);
+        drawSuggestions(c, w, now);
         p.setColor(alpha(light(w / 2, 0, now), power));
         c.drawRect(0, barHeight() - dp(2), w, barHeight(), p);
+
+        for (float[] t : trail) t[2] += dt * 1000;
+        trail.removeIf(t -> t[2] > 280);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        for (int i = 1; i < trail.size(); i++) {
+            float[] a = trail.get(i - 1), b = trail.get(i);
+            float life = Math.max(0, 1 - b[2] / 280f);
+            p.setStrokeWidth(dp(3 + 8 * life));
+            p.setColor(alpha(light(b[0], b[1], now), life * 0.85f));
+            c.drawLine(a[0], a[1], b[0], b[1], p);
+        }
+        p.setStrokeCap(Paint.Cap.BUTT);
 
         if (fxSnow) {
             for (float[] f : snow) {
@@ -304,6 +344,9 @@ public class KeyboardView extends View {
 
         if (popup != null) {
             RectF r = popupRect();
+            float grow = 0.6f + 0.4f * ease(popupAt, 140);
+            c.save();
+            c.scale(grow, grow, r.centerX(), r.bottom);
             p.setColor(0xFF2D3040);
             c.drawRoundRect(r, dp(10), dp(10), p);
             float cell = r.width() / popup.length;
@@ -316,6 +359,7 @@ public class KeyboardView extends View {
                 p.setColor(0xFFFFFFFF);
                 c.drawText(popup[i], r.left + (i + 0.5f) * cell, r.centerY() + dp(8), p);
             }
+            c.restore();
         }
         if (isShown()) postInvalidateOnAnimation();   // stops when the keyboard is hidden
     }
@@ -328,6 +372,53 @@ public class KeyboardView extends View {
     @Override public void onWindowVisibilityChanged(int visibility) {
         super.onWindowVisibilityChanged(visibility);
         if (visibility == VISIBLE) { lastFrame = 0; invalidate(); }
+    }
+
+    private void drawToolbar(Canvas c, float w, long now) {
+        String[] icons = {"😀", "📋", "🧮", "🎤", "⚙"};
+        String[] names = {"Эмодзи", "Буфер", "Счёт", "Голос", "Настройки"};
+        for (int i = 0; i < 5; i++) {
+            float x = w * (i + 0.5f) / 5;
+            if (panel == i + 3 && i < 3) {
+                p.setColor(alpha(light(x, 0, now), 0.3f));
+                c.drawRoundRect(w * i / 5 + dp(4), dp(4), w * (i + 1) / 5 - dp(4), toolHeight() - dp(2), dp(12), dp(12), p);
+            }
+            p.setColor(0xFFF2F4FF);
+            p.setTextSize(dp(19));
+            c.drawText(icons[i], x, dp(27), p);
+            p.setColor(0xFFB9BED0);
+            p.setTextSize(dp(11));
+            c.drawText(names[i], x, dp(43), p);
+        }
+    }
+
+    private void drawSuggestions(Canvas c, float w, long now) {
+        float top = toolHeight() + dp(2), bottom = barHeight() - dp(6), mid = (top + bottom) / 2 + dp(6);
+        if (panel == 5) {
+            String result = Calc.eval(expr);
+            p.setColor(0xFFF2F4FF);
+            p.setTextSize(dp(20));
+            c.drawText((expr.isEmpty() ? "0" : expr) + (result == null ? "" : "  = " + result), w / 2, mid, p);
+            return;
+        }
+        if (suggestions.isEmpty()) {
+            p.setColor(0xFF7D8296);
+            p.setTextSize(dp(13));
+            c.drawText(secret ? "Пароль: подсказки скрыты" : "Подсказки выключены", w / 2, mid, p);
+            return;
+        }
+        float in = ease(suggestAt, 180);
+        for (int i = 0; i < suggestions.size() && i < 3; i++) {
+            int slot = i == 0 ? 1 : i == 1 ? 0 : 2;          // best word in the middle
+            float left = w * slot / 3 + dp(3), right = w * (slot + 1) / 3 - dp(3);
+            p.setColor(slot == 1 ? alpha(light(w / 2, top, now), 0.28f) : 0xFF1C1E27);
+            c.drawRoundRect(left, top, right, bottom, dp(10), dp(10), p);
+            String s = suggestions.get(i);
+            if (s.length() > 14) s = s.substring(0, 13) + "…";
+            p.setColor(alpha(0xF2F4FF, in));
+            p.setTextSize(dp(16));
+            c.drawText(s, (left + right) / 2, mid + (1 - in) * dp(6), p);
+        }
     }
 
     private RectF popupRect() {
@@ -346,6 +437,7 @@ public class KeyboardView extends View {
             if (longKey.alt == null) return;
             popup = longKey.alt.split("");
             popupIndex = 0;
+            popupAt = SystemClock.uptimeMillis();
             invalidate();
         }
     };
@@ -363,7 +455,8 @@ public class KeyboardView extends View {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
             case MotionEvent.ACTION_POINTER_DOWN: {
-                if (y < barHeight()) { tapBar(x); return true; }
+                if (gliding) finishGlide();
+                if (y < barHeight()) { tapBar(x, y); return true; }
                 Key k = find(x, y);
                 if (k == null) return true;
                 removeCallbacks(longPress);
@@ -375,6 +468,9 @@ public class KeyboardView extends View {
                     release(held.getValue());
                 }
                 down.put(id, k);
+                downX = x;
+                downY = y;
+                glidePointer = id;
                 service.feedback(this);
                 if (!secret) press(k);
                 if (k.label.equals(DEL)) { erase(); postDelayed(repeat, 380); }
@@ -391,7 +487,26 @@ public class KeyboardView extends View {
                     int pid = e.getPointerId(j);
                     Key k = down.get(pid);
                     if (k == null) continue;
-                    if (popup != null && pid == popupPointer) {
+                    float mx = e.getX(j), my = e.getY(j);
+                    if (!gliding && glide && !secret && panel == 0 && popup == null && pid == glidePointer
+                            && e.getPointerCount() == 1 && isLetter(k)
+                            && Math.hypot(mx - downX, my - downY) > k.r.width() * 0.6f && find(mx, my) != k) {
+                        gliding = true;
+                        glideKey = k;
+                        removeCallbacks(longPress);
+                        path.clear();
+                        addPoint(downX, downY);
+                    }
+                    if (gliding && pid == glidePointer) {
+                        for (int h = 0; h < e.getHistorySize(); h++)
+                            addPoint(e.getHistoricalX(j, h), e.getHistoricalY(j, h));
+                        addPoint(mx, my);
+                        Key under = find(mx, my);
+                        if (under != null && under != glideKey && isLetter(under)) {
+                            glideKey = under;
+                            press(under);
+                        }
+                    } else if (popup != null && pid == popupPointer) {
                         RectF r = popupRect();
                         popupIndex = Math.max(0, Math.min(popup.length - 1,
                                 (int) ((e.getX(j) - r.left) / dp(40))));
@@ -407,6 +522,11 @@ public class KeyboardView extends View {
                 break;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_POINTER_UP: {
+                if (gliding && id == glidePointer) {
+                    addPoint(x, y);
+                    finishGlide();
+                    break;
+                }
                 Key k = down.remove(id);
                 if (k == null) return true;
                 if (k.label.equals(DEL)) removeCallbacks(repeat);
@@ -424,6 +544,8 @@ public class KeyboardView extends View {
                 break;
             }
             case MotionEvent.ACTION_CANCEL:
+                gliding = false;
+                trail.clear();
                 down.clear();
                 popup = null;
                 removeCallbacks(longPress);
@@ -432,6 +554,34 @@ public class KeyboardView extends View {
         }
         invalidate();
         return true;
+    }
+
+    private boolean isLetter(Key k) {
+        return k.label.length() == 1 && Character.isLetter(k.label.charAt(0));
+    }
+
+    private void addPoint(float x, float y) {
+        path.add(new float[]{x, y});
+        trail.add(new float[]{x, y, 0});      // third value is age in ms
+    }
+
+    private void finishGlide() {
+        gliding = false;
+        removeCallbacks(longPress);
+        down.remove(glidePointer);
+        popupPointer = -1;
+        Map<Character, float[]> centres = new HashMap<>();
+        float unit = 0;
+        for (Key k : keys)
+            if (isLetter(k)) {
+                centres.put(k.label.charAt(0), new float[]{k.r.centerX(), k.r.centerY()});
+                unit = k.r.width() + dp(4);
+            }
+        boolean upper = shift;
+        if (!caps) shift = false;
+        service.glide(path, centres, unit, russian, upper, caps);
+        path.clear();
+        invalidate();
     }
 
     private Key find(float x, float y) {
@@ -510,12 +660,13 @@ public class KeyboardView extends View {
         }
     }
 
-    private void tapBar(float x) {
+    private void tapBar(float x, float y) {
         service.feedback(this);
-        if (panel == 5) return;
-        if (!suggestions.isEmpty()) {
-            int n = suggestions.size();
-            service.pick(suggestions.get(Math.min(n - 1, (int) (x / getWidth() * n))));
+        if (y >= toolHeight()) {
+            if (panel == 5 || suggestions.isEmpty()) return;
+            int slot = Math.min(2, (int) (x / getWidth() * 3));
+            int i = slot == 1 ? 0 : slot == 0 ? 1 : 2;
+            if (i < suggestions.size()) service.pick(suggestions.get(i));
             return;
         }
         switch (Math.min(4, (int) (x / getWidth() * 5))) {

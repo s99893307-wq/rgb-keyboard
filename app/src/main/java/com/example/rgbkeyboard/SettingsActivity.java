@@ -37,11 +37,16 @@ public class SettingsActivity extends Activity {
         toggle("Дождь", "rain", false);
         toggle("Блики", "glint", true);
         toggle("Ряд цифр", "numbers", true);
+        toggle("Ввод свайпом", "glide", true);
+        toggle("Плавные анимации", "anim", true);
         toggle("Подсказки слов", "suggest", true);
         toggle("Заглавные автоматически", "autocap", true);
         toggle("Вибрация", "vibrate", true);
         toggle("Звук", "sound", false);
-        button("Забыть выученные слова", v -> getSharedPreferences("words", MODE_PRIVATE).edit().clear().apply());
+        button("Забыть выученные слова", v -> {
+            getSharedPreferences("words", MODE_PRIVATE).edit().clear().apply();
+            getSharedPreferences("pairs", MODE_PRIVATE).edit().clear().apply();
+        });
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFitsSystemWindows(true);

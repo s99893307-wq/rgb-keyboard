@@ -9,6 +9,12 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.7' }
+      - name: Download dictionaries (FrequencyWords, CC BY-SA 4.0)
+        run: |
+          mkdir -p app/src/main/assets
+          base=https://raw.githubusercontent.com/hermitdave/FrequencyWords/master/content/2018
+          curl -fsSL $base/ru/ru_50k.txt -o app/src/main/assets/ru.txt
+          curl -fsSL $base/en/en_50k.txt -o app/src/main/assets/en.txt
       - run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
         with:
