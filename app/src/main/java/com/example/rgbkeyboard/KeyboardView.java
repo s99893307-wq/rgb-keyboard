@@ -390,7 +390,6 @@ public class KeyboardView extends View {
     }
 
     private void drawToolbar(Canvas c, float w, long now) {
-        String[] icons = {"😀", "📋", "🧮", "⚙"};
         String[] names = {"Эмодзи", "Буфер", "Счёт", "Настройки"};
         for (int i = 0; i < 4; i++) {
             float x = w * (i + 0.5f) / 4;
@@ -398,13 +397,54 @@ public class KeyboardView extends View {
                 p.setColor(alpha(light(x, 0, now), 0.3f));
                 c.drawRoundRect(w * i / 4 + dp(4), dp(4), w * (i + 1) / 4 - dp(4), toolHeight() - dp(2), dp(12), dp(12), p);
             }
-            p.setColor(0xFFF2F4FF);
-            p.setTextSize(dp(19));
-            c.drawText(icons[i], x, dp(27), p);
+            drawIcon(c, i, x, dp(20));
             p.setColor(0xFFB9BED0);
             p.setTextSize(dp(11));
             c.drawText(names[i], x, dp(43), p);
         }
+    }
+
+    /* Toolbar icons: one line weight and colour, on a 24 dp grid. */
+    private void drawIcon(Canvas c, int icon, float x, float y) {
+        c.save();
+        c.translate(x, y);
+        c.scale(density, density);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1.7f);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setStrokeJoin(Paint.Join.ROUND);
+        p.setColor(0xFFF2F4FF);
+        switch (icon) {
+            case 0:                                   // smile
+                c.drawCircle(0, 0, 10, p);
+                c.drawArc(-5, -5, 5, 5, 30, 120, false, p);
+                c.drawLine(-3.5f, -3, -3.5f, -2, p);
+                c.drawLine(3.5f, -3, 3.5f, -2, p);
+                break;
+            case 1:                                   // clipboard
+                c.drawRoundRect(-8, -8, 8, 10, 3, 3, p);
+                c.drawRoundRect(-4, -10, 4, -6, 1.5f, 1.5f, p);
+                c.drawLine(-4, -1, 4, -1, p);
+                c.drawLine(-4, 4, 2, 4, p);
+                break;
+            case 2:                                   // calculator
+                c.drawRoundRect(-8, -10, 8, 10, 3, 3, p);
+                c.drawLine(-4, -5, 4, -5, p);
+                for (int column = -1; column <= 1; column++)
+                    for (int line = 0; line < 2; line++)
+                        c.drawPoint(column * 4, 1 + line * 4.5f, p);
+                break;
+            default:                                  // settings: three sliders
+                for (int line = -1; line <= 1; line++) {
+                    float knob = line == 0 ? 4 : -3;
+                    c.drawLine(-9, line * 7, knob - 2.5f, line * 7, p);
+                    c.drawLine(knob + 2.5f, line * 7, 9, line * 7, p);
+                    c.drawCircle(knob, line * 7, 2.5f, p);
+                }
+        }
+        p.setStrokeCap(Paint.Cap.BUTT);
+        p.setStyle(Paint.Style.FILL);
+        c.restore();
     }
 
     private void drawSuggestions(Canvas c, float w, long now) {
