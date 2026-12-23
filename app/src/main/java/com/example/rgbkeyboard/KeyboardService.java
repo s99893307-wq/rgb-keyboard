@@ -15,7 +15,7 @@ public class KeyboardService extends InputMethodService {
     private ClipboardManager clipboard;
     private boolean secret, noLearn;
     private long lastSpace;
-    final List<String> clips = new ArrayList<>();
+    Clips clips;
     private final Words russian = new Words(), english = new Words();
     private volatile boolean ready;
     private SharedPreferences pairs;
@@ -38,7 +38,11 @@ public class KeyboardService extends InputMethodService {
             ready = true;
         }).start();
         clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-        clipboard.addPrimaryClipChangedListener(this::readClip);
+        clips = new Clips(getSharedPreferences("clips", MODE_PRIVATE));
+        clipboard.addPrimaryClipChangedListener(() -> {
+            readClip(true);
+            if (view != null) view.invalidate();
+        });
     }
 
     /* The full dictionary is added by the build; a short list stands in without it. */
@@ -50,8 +54,8 @@ public class KeyboardService extends InputMethodService {
         }
     }
 
-    /* History lives in memory only; clips marked sensitive are skipped. */
-    private void readClip() {
+    /* History is kept on the phone; clips marked sensitive are skipped. */
+    private void readClip(boolean fresh) {
         try {
             ClipData c = clipboard.getPrimaryClip();
             if (c == null || c.getItemCount() == 0) return;
@@ -59,9 +63,7 @@ public class KeyboardService extends InputMethodService {
                     && c.getDescription().getExtras().getBoolean("android.content.extra.IS_SENSITIVE")) return;
             CharSequence t = c.getItemAt(0).getText();
             if (t == null || t.length() == 0) return;
-            clips.remove(t.toString());
-            clips.add(0, t.toString());
-            while (clips.size() > 6) clips.remove(clips.size() - 1);
+            clips.add(t.toString(), fresh);
         } catch (Exception ignored) { }
     }
 
@@ -81,7 +83,7 @@ public class KeyboardService extends InputMethodService {
                 || var == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD))
                 || (cls == InputType.TYPE_CLASS_NUMBER && var == InputType.TYPE_NUMBER_VARIATION_PASSWORD);
         noLearn = secret || (info.imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0;
-        readClip();
+        readClip(false);
         boolean numeric = cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE
                 || cls == InputType.TYPE_CLASS_DATETIME;
         int action = info.imeOptions & EditorInfo.IME_MASK_ACTION;
