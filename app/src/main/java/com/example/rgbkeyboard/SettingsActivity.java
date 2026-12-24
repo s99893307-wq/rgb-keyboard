@@ -84,6 +84,7 @@ public class SettingsActivity extends Activity {
 
         section("Вибрация");
         toggle("Вибрация", "vibrate", true);
+        chips("vibrateType", 1, 2, () -> feedback.vibrate(), Feedback.VIBRATIONS);
         label("Длительность");
         slider("vibrateMs", 25, 60, false);
         button("Проверить вибрацию", () -> feedback.vibrate());

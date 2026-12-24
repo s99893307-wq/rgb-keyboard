@@ -33,10 +33,27 @@ final class Feedback {
         }
     }
 
+    static final String[] VIBRATIONS = {"Лёгкая", "Обычная", "Сильная", "Двойная", "Нарастание", "Эхо"};
+
     void vibrate() {
-        if (vibrator != null && vibrator.hasVibrator())
-            vibrator.vibrate(VibrationEffect.createOneShot(Math.max(5, prefs.getInt("vibrateMs", 25)),
-                    VibrationEffect.DEFAULT_AMPLITUDE));
+        if (vibrator == null || !vibrator.hasVibrator()) return;
+        vibrator.vibrate(effect(prefs.getInt("vibrateType", 1), Math.max(5, prefs.getInt("vibrateMs", 25))));
+    }
+
+    /* Timings differ as well as strength, for motors that cannot vary the strength. */
+    private static VibrationEffect effect(int type, long ms) {
+        switch (type) {
+            case 0: return VibrationEffect.createOneShot(Math.max(4, ms / 2), 70);
+            case 2: return VibrationEffect.createOneShot(ms * 2, 255);
+            case 3: return wave(new long[]{ms / 2 + 3, 45, ms / 2 + 3}, new int[]{200, 0, 200});
+            case 4: return wave(new long[]{ms, ms, ms}, new int[]{40, 120, 255});
+            case 5: return wave(new long[]{ms, 30, ms * 2 / 3 + 1, 30, ms / 3 + 1}, new int[]{255, 0, 120, 0, 60});
+            default: return VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE);
+        }
+    }
+
+    private static VibrationEffect wave(long[] timings, int[] strengths) {
+        return VibrationEffect.createWaveform(timings, strengths, -1);
     }
 
     void sound() {
