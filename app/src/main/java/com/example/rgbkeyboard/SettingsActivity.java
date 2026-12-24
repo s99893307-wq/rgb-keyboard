@@ -18,10 +18,13 @@ public class SettingsActivity extends Activity {
     private static final int PAGE = 0xFF0E0F14, CARD = 0xFF171923, TEXT = 0xFFF2F4FF, MUTED = 0xFF9298AD;
     private SharedPreferences prefs;
     private LinearLayout page, card;
+    private Feedback feedback;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         prefs = getSharedPreferences("settings", MODE_PRIVATE);
+        feedback = new Feedback(this, prefs);
+        setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
         getWindow().setStatusBarColor(PAGE);
         getWindow().setNavigationBarColor(PAGE);
 
@@ -79,9 +82,19 @@ public class SettingsActivity extends Activity {
         toggle("Заглавные автоматически", "autocap", true);
         toggle("Ряд цифр", "numbers", true);
 
-        section("Отклик");
+        section("Вибрация");
         toggle("Вибрация", "vibrate", true);
-        toggle("Звук", "sound", false);
+        label("Длительность");
+        slider("vibrateMs", 25, 60, false);
+        button("Проверить вибрацию", () -> feedback.vibrate());
+
+        section("Звук клавиш");
+        toggle("Звук", "sound", true);
+        chips("soundType", 0, 2, () -> feedback.sound(), Synth.NAMES);
+        label("Громкость (зависит и от громкости мультимедиа)");
+        slider("volume", 60, 100, false);
+
+        section("Память");
         button("Забыть выученные слова", () -> {
             getSharedPreferences("words", MODE_PRIVATE).edit().clear().apply();
             getSharedPreferences("pairs", MODE_PRIVATE).edit().clear().apply();
@@ -102,6 +115,11 @@ public class SettingsActivity extends Activity {
             v.animate().alpha(1).translationY(0).setStartDelay(Math.min(shown++, 8) * 50L)
                     .setDuration(350).setInterpolator(new DecelerateInterpolator());
         }
+    }
+
+    @Override protected void onDestroy() {
+        feedback.release();
+        super.onDestroy();
     }
 
     private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }

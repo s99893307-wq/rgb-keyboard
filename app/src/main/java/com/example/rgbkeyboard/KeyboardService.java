@@ -2,7 +2,6 @@ package com.example.rgbkeyboard;
 
 import android.content.*;
 import android.inputmethodservice.InputMethodService;
-import android.media.AudioManager;
 import android.text.InputType;
 import android.view.*;
 import android.view.inputmethod.*;
@@ -15,6 +14,7 @@ public class KeyboardService extends InputMethodService {
     private boolean secret, noLearn;
     private long lastSpace;
     Clips clips;
+    private Feedback feedback;
     volatile Emoji emoji;
     private final Words russian = new Words(), english = new Words();
     private volatile boolean ready;
@@ -42,6 +42,7 @@ public class KeyboardService extends InputMethodService {
             } catch (java.io.IOException ignored) { }      // the view falls back to a short set
         }).start();
         clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        feedback = new Feedback(this, prefs);
         clips = new Clips(getSharedPreferences("clips", MODE_PRIVATE));
         clipboard.addPrimaryClipChangedListener(() -> {
             readClip(true);
@@ -288,9 +289,10 @@ public class KeyboardService extends InputMethodService {
         startActivity(new Intent(this, SettingsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
-    void feedback(View v) {
-        if (prefs.getBoolean("vibrate", true)) v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
-        if (prefs.getBoolean("sound", false))
-            ((AudioManager) getSystemService(AUDIO_SERVICE)).playSoundEffect(AudioManager.FX_KEYPRESS_STANDARD);
+    void feedback(View v) { feedback.key(); }
+
+    @Override public void onDestroy() {
+        feedback.release();
+        super.onDestroy();
     }
 }
