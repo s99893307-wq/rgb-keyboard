@@ -61,6 +61,9 @@ public class KeyboardView extends View {
     private Key glideKey;
     private long panelAt, suggestAt, popupAt;
     private String enterLabel = ENTER;
+    private float keyHeight = 58;
+    private boolean preview = true;
+    private Map<Character, Float> likely = new HashMap<>();
 
     public KeyboardView(KeyboardService s) {
         super(s);
@@ -75,6 +78,8 @@ public class KeyboardView extends View {
         enterLabel = enter;
         anim = pr.getBoolean("anim", true);
         glide = pr.getBoolean("glide", true);
+        keyHeight = pr.getInt("keyHeight", 14) + 44;
+        preview = pr.getBoolean("preview", true);
         mode = pr.getInt("mode", 1);
         colorMode = pr.getInt("colorMode", 1);
         hue = pr.getInt("hue", 190);
@@ -92,6 +97,8 @@ public class KeyboardView extends View {
 
     void autoShift(boolean on) { if (!caps && down.isEmpty() && shift != on) { shift = on; invalidate(); } }
     boolean isRussian() { return russian; }
+
+    void setLikely(Map<Character, Float> letters) { likely = letters; }
 
     void setSuggestions(List<String> s) {
         if (!s.equals(suggestions)) suggestAt = SystemClock.uptimeMillis();
@@ -111,7 +118,7 @@ public class KeyboardView extends View {
     private float toolHeight() { return dp(50); }
 
     @Override protected void onMeasure(int w, int h) {
-        setMeasuredDimension(MeasureSpec.getSize(w), (int) (barHeight() + dp(numberRow ? 266 : 224)));
+        setMeasuredDimension(MeasureSpec.getSize(w), (int) (barHeight() + dp((numberRow ? 5 : 4) * keyHeight)));
     }
 
     @Override protected void onSizeChanged(int w, int h, int ow, int oh) { build(); }
@@ -218,7 +225,7 @@ public class KeyboardView extends View {
             x = (w - unit * total) / 2;
             for (Key k : rows.get(i)) {
                 k.row = i;
-                k.r.set(x + dp(2), top + i * h + dp(3), x + k.weight * unit - dp(2), top + (i + 1) * h - dp(3));
+                k.r.set(x + dp(1.5f), top + i * h + dp(3), x + k.weight * unit - dp(1.5f), top + (i + 1) * h - dp(3));
                 x += k.weight * unit;
                 keys.add(k);
             }
@@ -299,7 +306,7 @@ public class KeyboardView extends View {
             if (shift && panel == 0 && s.length() == 1) s = s.toUpperCase();
             if (k.label.equals(SHIFT) && caps) s = "⇪";
             p.setColor(alpha(k.label.equals(SHIFT) && shift ? col : 0xF2F4FF, in));
-            p.setTextSize(dp(k.label.equals(SPACE) || s.length() > 2 ? 14 : 22));
+            p.setTextSize(dp(k.label.equals(SPACE) || s.length() > 2 ? 14 : 24));
             c.drawText(s, k.r.centerX(), k.r.centerY() - (p.ascent() + p.descent()) / 2, p);
             if (k.alt != null && panel == 0) {
                 p.setColor(alpha(0xFFFFFF, 0.5f * in));
@@ -312,6 +319,8 @@ public class KeyboardView extends View {
         if (panel == 3) drawEmoji(c, w);
         if (panel == 4) drawClips(c, w, now);
         drawToolbar(c, w, now);
+        if (preview && !secret && !gliding && popup == null && panel <= 2)
+            for (Key k : down.values()) drawPreview(c, k, now);
         drawSuggestions(c, w, now);
         p.setColor(alpha(light(w / 2, 0, now), power));
         c.drawRect(0, barHeight() - dp(2), w, barHeight(), p);
@@ -383,6 +392,21 @@ public class KeyboardView extends View {
     @Override public void onWindowVisibilityChanged(int visibility) {
         super.onWindowVisibilityChanged(visibility);
         if (visibility == VISIBLE) { lastFrame = 0; invalidate(); }
+    }
+
+    /* The pressed character, enlarged above the finger. */
+    private void drawPreview(Canvas c, Key k, long now) {
+        if (k.label.length() != 1 || k.label.equals(SHIFT) || k.label.equals(DEL) || k.label.equals(ENTER)) return;
+        float half = Math.max(k.r.width(), dp(34)) * 0.75f;
+        float x = Math.max(half, Math.min(getWidth() - half, k.r.centerX()));
+        float bottom = k.r.top - dp(6), top = bottom - dp(56);
+        p.setColor(0xFF343849);
+        c.drawRoundRect(x - half, top, x + half, bottom, dp(12), dp(12), p);
+        p.setColor(light(x, top, now));
+        c.drawRect(x - half + dp(10), bottom - dp(4), x + half - dp(10), bottom - dp(1), p);
+        p.setColor(0xFFFFFFFF);
+        p.setTextSize(dp(32));
+        c.drawText(shift && panel == 0 ? k.label.toUpperCase() : k.label, x, top + dp(39), p);
     }
 
     private void drawToolbar(Canvas c, float w, long now) {
@@ -728,7 +752,7 @@ public class KeyboardView extends View {
             case MotionEvent.ACTION_POINTER_DOWN: {
                 if (gliding) finishGlide();
                 if (y < barHeight()) { tapBar(x, y); return true; }
-                Key k = find(x, y);
+                Key k = target(x, y);
                 if (k == null) return true;
                 removeCallbacks(longPress);
                 popup = null;
@@ -761,7 +785,7 @@ public class KeyboardView extends View {
                     float mx = e.getX(j), my = e.getY(j);
                     if (!gliding && glide && !secret && panel == 0 && popup == null && pid == glidePointer
                             && e.getPointerCount() == 1 && isLetter(k)
-                            && Math.hypot(mx - downX, my - downY) > k.r.width() * 0.6f && find(mx, my) != k) {
+                            && Math.hypot(mx - downX, my - downY) > k.r.width() * 1.05f && find(mx, my) != k) {
                         gliding = true;
                         glideKey = k;
                         removeCallbacks(longPress);
@@ -854,6 +878,27 @@ public class KeyboardView extends View {
         service.glide(path, centres, unit, russian, upper, caps);
         path.clear();
         invalidate();
+    }
+
+    /*
+     * The key meant by a tap. Fingers land a little low, so the point is raised slightly; near the side
+     * edge of a letter, a neighbour that is far more likely in this word wins.
+     */
+    private Key target(float x, float y) {
+        Key k = find(x, y - dp(5));
+        if (k == null || panel != 0 || !isLetter(k)) return k;
+        float edge = k.r.width() * 0.25f;
+        float side = x < k.r.left + edge ? k.r.left - edge : x > k.r.right - edge ? k.r.right + edge : -1;
+        if (side < 0) return k;
+        Key other = find(side, k.r.centerY());
+        if (other == null || other == k || other.row != k.row || !isLetter(other)) return k;
+        float mine = share(k), theirs = share(other);
+        return theirs > 0.12f && theirs > mine * 4 ? other : k;
+    }
+
+    private float share(Key k) {
+        Float f = likely.get(k.label.charAt(0));
+        return f == null ? 0 : f;
     }
 
     private Key find(float x, float y) {
