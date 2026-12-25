@@ -48,59 +48,6 @@ final class Words {
         return new ArrayList<>(out);
     }
 
-    private static final String[] KEYS = {"йцукенгшщзх", "фывапролджэ", "ячсмитьбю",
-            "qwertyuiop", "asdfghjkl", "zxcvbnm"};
-
-    /** The likely intended word for an unknown one, or null to leave it alone. */
-    String correct(String typed) {
-        if (typed.length() < 3 || set.contains(typed)) return null;
-        String any = null;
-        for (int i = 0; i < list.size() && i < 20000; i++) {
-            String w = list.get(i);
-            if (!oneTypo(typed, w)) continue;
-            if (slip(typed, w)) return w;          // a neighbouring key or swapped letters
-            if (any == null && i < 5000 && typed.length() > 3) any = w;
-        }
-        return any;
-    }
-
-    private static boolean slip(String a, String b) {
-        if (a.length() != b.length()) return false;
-        int i = 0;
-        while (a.charAt(i) == b.charAt(i)) i++;
-        if (i + 1 < a.length() && a.charAt(i) == b.charAt(i + 1) && a.charAt(i + 1) == b.charAt(i)) return true;
-        return adjacent(a.charAt(i), b.charAt(i));
-    }
-
-    static boolean adjacent(char a, char b) {
-        for (int set = 0; set < 2; set++) {
-            int ar = -1, ac = 0, br = -1, bc = 0;
-            for (int r = 0; r < 3; r++) {
-                String row = KEYS[set * 3 + r];
-                if (row.indexOf(a) >= 0) { ar = r; ac = row.indexOf(a); }
-                if (row.indexOf(b) >= 0) { br = r; bc = row.indexOf(b); }
-            }
-            if (ar >= 0 && br >= 0) return Math.abs(ar - br) <= 1 && Math.abs(ac - bc) <= 1;
-        }
-        return false;
-    }
-
-    /** How likely each letter is to follow the start of a word; the shares add up to 1. */
-    Map<Character, Float> nextLetters(String start) {
-        Map<Character, Float> out = new HashMap<>();
-        float total = 0;
-        for (int i = 0; i < list.size() && i < 20000; i++) {
-            String w = list.get(i);
-            if (w.length() <= start.length() || !w.startsWith(start)) continue;
-            float weight = 1f / (i + 10);
-            char c = w.charAt(start.length());
-            out.put(c, out.containsKey(c) ? out.get(c) + weight : weight);
-            total += weight;
-        }
-        for (Map.Entry<Character, Float> e : out.entrySet()) e.setValue(e.getValue() / total);
-        return out;
-    }
-
     /** One wrong, missing, extra or swapped letter. */
     static boolean oneTypo(String a, String b) {
         int n = a.length(), m = b.length();

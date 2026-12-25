@@ -21,7 +21,6 @@ public class KeyboardService extends InputMethodService {
     private SharedPreferences pairs;
     private String glided;                        // word just entered by swipe
     private List<String> alternatives;
-    private String corrected, original;           // the last automatic correction
 
     private static final String BASE_RU = "я в не и что это на привет пока спасибо пожалуйста хорошо сегодня завтра "
         + "вчера когда почему конечно сейчас можно нужно буду будет очень только если чтобы потом давай ладно";
@@ -100,7 +99,6 @@ public class KeyboardService extends InputMethodService {
                 : action == EditorInfo.IME_ACTION_NEXT ? "Далее"
                 : action == EditorInfo.IME_ACTION_DONE ? "Готово" : "⏎";
         glided = null;
-        corrected = null;
         view.start(prefs, numeric, secret, enter);
         updateState();
     }
@@ -116,10 +114,6 @@ public class KeyboardService extends InputMethodService {
         if (view == null || ic == null || info == null) return;
         view.autoShift(prefs.getBoolean("autocap", true) && ic.getCursorCapsMode(info.inputType) != 0);
         view.setSuggestions(suggestions(ic));
-        String start = currentWord().toLowerCase();
-        Words dictionary = start.matches(".*[a-z].*") || start.isEmpty() && !view.isRussian() ? english : russian;
-        view.setLikely(ready && !secret && prefs.getBoolean("smart", true)
-                ? dictionary.nextLetters(start) : Collections.<Character, Float>emptyMap());
     }
 
     private List<String> suggestions(InputConnection ic) {
@@ -233,7 +227,6 @@ public class KeyboardService extends InputMethodService {
             else learn();
         }
         glided = null;
-        corrected = null;
         ic.commitText(s, 1);
     }
 
@@ -254,40 +247,10 @@ public class KeyboardService extends InputMethodService {
             ic.commitText(". ", 1);
             lastSpace = 0;
         } else {
-            autocorrect(ic);
             learn();
             ic.commitText(" ", 1);
             lastSpace = now;
         }
-    }
-
-    private void autocorrect(InputConnection ic) {
-        corrected = null;
-        if (secret || noLearn || !ready || !prefs.getBoolean("autocorrect", true)) return;
-        String typed = currentWord();
-        String low = typed.toLowerCase();
-        if (typed.isEmpty() || words.contains(low) || !low.substring(1).equals(typed.substring(1))) return;
-        String found = (low.matches(".*[а-яё].*") ? russian : english).correct(low);
-        if (found == null) return;
-        original = typed;
-        corrected = Character.isUpperCase(typed.charAt(0)) ? capital(found) : found;
-        ic.deleteSurroundingText(typed.length(), 0);
-        ic.commitText(corrected, 1);
-    }
-
-    /* Backspace right after a correction brings back what was typed, and remembers it. */
-    private boolean undoCorrection() {
-        InputConnection ic = getCurrentInputConnection();
-        if (corrected == null || ic == null) return false;
-        CharSequence b = ic.getTextBeforeCursor(corrected.length() + 1, 0);
-        boolean matches = b != null && b.toString().equals(corrected + " ");
-        if (matches) {
-            ic.deleteSurroundingText(corrected.length() + 1, 0);
-            ic.commitText(original, 1);
-            words.edit().putInt(original.toLowerCase(), 1).apply();
-        }
-        corrected = null;
-        return matches;
     }
 
     void pick(String word) {
@@ -302,10 +265,7 @@ public class KeyboardService extends InputMethodService {
         ic.endBatchEdit();
     }
 
-    void delete() {
-        glided = null;
-        if (!undoCorrection()) sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL);
-    }
+    void delete() { glided = null; sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL); }
 
     void moveCursor(int dir) {
         sendDownUpKeyEvents(dir < 0 ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_RIGHT);

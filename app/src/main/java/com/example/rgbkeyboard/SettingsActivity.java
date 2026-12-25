@@ -81,11 +81,6 @@ public class SettingsActivity extends Activity {
         toggle("Подсказки слов", "suggest", true);
         toggle("Заглавные автоматически", "autocap", true);
         toggle("Ряд цифр", "numbers", true);
-        toggle("Автоисправление", "autocorrect", true);
-        toggle("Умное попадание по буквам", "smart", true);
-        toggle("Увеличенная буква при нажатии", "preview", true);
-        label("Высота клавиш");
-        slider("keyHeight", 14, 26, false);
 
         section("Вибрация");
         toggle("Вибрация", "vibrate", true);
