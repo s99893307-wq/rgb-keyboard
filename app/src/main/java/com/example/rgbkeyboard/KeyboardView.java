@@ -42,6 +42,9 @@ public class KeyboardView extends View {
     private final Effects effects;
     private final Glow glow;
     private final Random random = new Random();
+    private static final int SWEEP = 7;
+    private float sweep;
+    private Shader letters;
     private boolean underglow = true;
     private final float density = getResources().getDisplayMetrics().density;
     private List<String> suggestions = new ArrayList<>();
@@ -92,6 +95,7 @@ public class KeyboardView extends View {
         }
         glide = pr.getBoolean("glide", true);
         mode = pr.getInt("mode", 1);
+        if (mode > SWEEP) mode = 1;                          // a mode that no longer exists
         colorMode = pr.getInt("colorMode", 1);
         hue = pr.getInt("hue", 190);
         bright = pr.getInt("bright", 100);
@@ -261,19 +265,15 @@ public class KeyboardView extends View {
         return (color & 0xFFFFFF) | ((int) (255 * Math.max(0, Math.min(1, a))) << 24);
     }
 
-    /* 0 static, 1 wave, 2 breathing, 3 key, 4 row, 5 ripple, 6 off, 7 sparkle, 8 sweep, 9 cross, 10 trail */
+    /* 0 static, 1 wave, 2 breathing, 3 key, 4 row, 5 ripple, 6 off, 7 running light */
     private float level(Key k, long now) {
         float t = now * (speed + 10) / 1000f;
         switch (mode) {
             case 0: return 1;
             case 1: return 0.72f + 0.28f * (float) Math.sin(k.r.centerX() / dp(55) - t / 9);
             case 2: return 0.62f + 0.38f * (float) Math.sin(t / 18);
-            case 3: case 4: case 9: case 10: return 0.22f + 0.78f * k.heat;
-            case 7: return 0.15f + 0.85f * k.heat;
-            case 8: {
-                float at = (t * dp(3)) % (getWidth() * 1.5f) - getWidth() * 0.25f;
-                return 0.12f + 0.88f * Math.max(0, 1 - Math.abs(k.r.centerX() - at) / dp(90));
-            }
+            case 3: case 4: return 0.22f + 0.78f * k.heat;
+            case SWEEP: return 0.1f + 0.9f * Glow.strength(k.r.centerX(), k.r.centerY(), sweep, getWidth());
             case 5: {
                 float v = 0.22f;
                 for (Ripple r : ripples) {
@@ -306,12 +306,18 @@ public class KeyboardView extends View {
         float power = bright / 100f;
 
         float in = ease(panelAt, 220);
-        if (mode == 7 && !keys.isEmpty() && random.nextFloat() < dt * (6 + speed / 5f))
-            keys.get(random.nextInt(keys.size())).heat = 1;          // a spark lands on a random key
+        Shader ink = null;                                            // colours the letters in running light
+        if (mode == SWEEP) {
+            sweep = Glow.center(w, h, now, speed);
+            int first = light(w * 0.15f, 0, now), middle = light(w * 0.5f, 0, now), last = light(w * 0.85f, 0, now);
+            if (underglow) glow.band(c, w, barHeight(), h, sweep, first, middle, last);
+            ink = Glow.wave(sweep, w, 0xFFFFFFFF, first, middle, last);
+        }
+        letters = ink;
         for (Key k : keys) {
             boolean held = down.containsValue(k) && !gliding || gliding && k == glideKey;
             if (held) k.heat = 1;
-            else k.heat = Math.max(0, k.heat - dt * (0.5f + speed / 50f) * (mode == 10 ? 0.2f : mode == 7 ? 2.2f : 1));
+            else k.heat = Math.max(0, k.heat - dt * (0.5f + speed / 50f));
             float target = held ? 1 : 0;
             k.press = anim ? k.press + (target - k.press) * Math.min(1, dt * (held ? 30 : 12)) : target;
             int col = light(k.r.centerX(), k.r.centerY(), now);
@@ -320,7 +326,7 @@ public class KeyboardView extends View {
             c.translate(0, (1 - in) * dp(14));
             float scale = 1 - 0.09f * k.press;
             c.scale(scale, scale, k.r.centerX(), k.r.centerY());
-            if (underglow) glow.under(c, k.r, col, v);
+            if (underglow && mode != SWEEP) glow.under(c, k.r, col, v);
             if (flat) {
                 drawFlatKey(c, k, col, v, in);
                 c.restore();
@@ -373,7 +379,6 @@ public class KeyboardView extends View {
         p.setStrokeCap(Paint.Cap.BUTT);
 
         effects.draw(c, w, h, dt, now);
-        glow.sparks(c, dt);
 
         if (popup != null) {
             RectF r = popupRect();
@@ -428,6 +433,10 @@ public class KeyboardView extends View {
                 (int) (255 + (Color.green(col) - 255) * tint), (int) (255 + (Color.blue(col) - 255) * tint));
         ink = alpha(ink, in);
         p.setColor(ink);
+        if (letters != null && !pill && !k.label.equals(ENTER)) {
+            p.setColor(alpha(0xFFFFFF, in));
+            p.setShader(letters);
+        }
         p.setStrokeWidth(dp(2));
         p.setStrokeCap(Paint.Cap.ROUND);
         p.setStrokeJoin(Paint.Join.ROUND);
@@ -480,6 +489,7 @@ public class KeyboardView extends View {
             }
         }
         p.setStyle(Paint.Style.FILL);
+        p.setShader(null);
         p.setStrokeCap(Paint.Cap.BUTT);
     }
 
@@ -984,11 +994,7 @@ public class KeyboardView extends View {
 
     private void press(Key k) {
         k.heat = 1;
-        if (mode == 7) glow.burst(k.r.centerX(), k.r.centerY(), light(k.r.centerX(), k.r.centerY(), SystemClock.uptimeMillis()));
         if (mode == 4) for (Key o : keys) if (o.row == k.row) o.heat = 1;
-        if (mode == 9)
-            for (Key o : keys)
-                if (o.row == k.row || Math.abs(o.r.centerX() - k.r.centerX()) < k.r.width() * 0.6f) o.heat = 1;
         if (mode == 5) {
             Ripple r = new Ripple();
             r.x = k.r.centerX();

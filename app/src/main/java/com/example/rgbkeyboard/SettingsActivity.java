@@ -68,7 +68,7 @@ public class SettingsActivity extends Activity {
 
         section("Режим подсветки");
         chips("mode", 1, 2, "Постоянный", "Волна", "Дыхание", "Клавиша", "Весь ряд", "Круги", "Выключена",
-                "Искры", "Бегущий свет", "Крест", "Шлейф");
+                "Бегущий свет");
         section("Цвет");
         View[] hue = new View[2];
         chips("colorMode", 1, 2, () -> showHue(hue), Palette.NAMES);
