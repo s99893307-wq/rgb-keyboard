@@ -70,6 +70,13 @@ final class PreviewView extends View {
                 } else v = 0;
                 v = Math.max(0, Math.min(1, v * power));
                 int color = Color.HSVToColor(new float[]{hue, 0.9f, 1}) & 0xFFFFFF;
+                if (prefs.getBoolean("flat", true)) {          // only the letter is lit
+                    int lit = Color.HSVToColor(new float[]{hue, 0.9f * v, 1});
+                    p.setStyle(Paint.Style.FILL);
+                    p.setColor(lit);
+                    c.drawText(ROWS[row].substring(col, col + 1), r.centerX(), r.centerY() + 6 * d, p);
+                    continue;
+                }
                 p.setStyle(Paint.Style.STROKE);
                 for (int i = 3; i >= 1; i--) {
                     p.setStrokeWidth(i * 2 * d);

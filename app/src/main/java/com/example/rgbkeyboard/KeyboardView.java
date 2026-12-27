@@ -61,6 +61,11 @@ public class KeyboardView extends View {
     private Key glideKey;
     private long panelAt, suggestAt, popupAt;
     private String enterLabel = ENTER;
+    private boolean flat = true;                  // letters without frames, over a photo
+    private Bitmap photo;
+    private long photoTime = -1;
+    private int dim;
+    private final Path shape = new Path();
 
     public KeyboardView(KeyboardService s) {
         super(s);
@@ -74,6 +79,14 @@ public class KeyboardView extends View {
         secret = isSecret;
         enterLabel = enter;
         anim = pr.getBoolean("anim", true);
+        flat = pr.getBoolean("flat", true);
+        dim = pr.getInt("dim", 55);
+        java.io.File picture = Background.file(getContext());
+        long stamp = picture.exists() ? picture.lastModified() : 0;
+        if (stamp != photoTime) {
+            photoTime = stamp;
+            photo = stamp == 0 ? null : BitmapFactory.decodeFile(picture.getPath());
+        }
         glide = pr.getBoolean("glide", true);
         mode = pr.getInt("mode", 1);
         colorMode = pr.getInt("colorMode", 1);
@@ -266,6 +279,14 @@ public class KeyboardView extends View {
         float w = getWidth(), h = getHeight();
         ripples.removeIf(r -> now - r.t > 1200);
         c.drawColor(0xFF0E0F14);
+        if (photo != null) {                       // fill the keyboard, cropping the rest
+            float zoom = Math.max(w / photo.getWidth(), h / photo.getHeight());
+            float left = (w - photo.getWidth() * zoom) / 2, top = (h - photo.getHeight() * zoom) / 2;
+            p.setColor(0xFFFFFFFF);
+            p.setFilterBitmap(true);
+            c.drawBitmap(photo, null, new RectF(left, top, w - left, h - top), p);
+            c.drawColor(alpha(0x000000, dim / 100f));
+        }
         p.setTextAlign(Paint.Align.CENTER);
         float power = bright / 100f;
 
@@ -282,6 +303,11 @@ public class KeyboardView extends View {
             c.translate(0, (1 - in) * dp(14));
             float scale = 1 - 0.09f * k.press;
             c.scale(scale, scale, k.r.centerX(), k.r.centerY());
+            if (flat) {
+                drawFlatKey(c, k, col, v, in);
+                c.restore();
+                continue;
+            }
             p.setStyle(Paint.Style.STROKE);
             for (int i = 3; i >= 1; i--) {            // soft halo
                 p.setStrokeWidth(dp(i * 2));
@@ -385,6 +411,87 @@ public class KeyboardView extends View {
         if (visibility == VISIBLE) { lastFrame = 0; invalidate(); }
     }
 
+    /* Frameless style: large letters, pills for ?123 and space, a blue oval for enter. */
+    private void drawFlatKey(Canvas c, Key k, int col, float v, float in) {
+        float x = k.r.centerX(), y = k.r.centerY(), tall = Math.min(k.r.height(), dp(44)) / 2;
+        p.setStyle(Paint.Style.FILL);
+        boolean pill = k.label.equals(SPACE) || k.label.equals(SYM) || k.label.equals(ABC)
+                || k.label.equals(INSERT) || k.label.equals(EQUALS);
+        if (pill || k.label.equals(ENTER)) {
+            p.setColor(k.label.equals(ENTER) ? alpha(0x5E97F6, in) : alpha(0xFFFFFF, (0.3f + 0.25f * k.press) * in));
+            c.drawRoundRect(k.r.left + dp(2), y - tall, k.r.right - dp(2), y + tall, tall, tall, p);
+        } else if (k.press > 0.02f) {
+            p.setColor(alpha(col, 0.55f * k.press));
+            c.drawCircle(x, y, dp(24), p);
+        }
+        // the lighting colours the symbols themselves
+        float tint = k.label.equals(ENTER) || pill ? 0 : Math.min(1, v);
+        int ink = Color.rgb((int) (255 + (Color.red(col) - 255) * tint),
+                (int) (255 + (Color.green(col) - 255) * tint), (int) (255 + (Color.blue(col) - 255) * tint));
+        ink = alpha(ink, in);
+        p.setColor(ink);
+        p.setStrokeWidth(dp(2));
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setStrokeJoin(Paint.Join.ROUND);
+        if (k.label.equals(SHIFT)) {
+            shape.reset();
+            shape.moveTo(x, y - dp(12));
+            shape.lineTo(x + dp(12), y);
+            shape.lineTo(x + dp(6), y);
+            shape.lineTo(x + dp(6), y + dp(10));
+            shape.lineTo(x - dp(6), y + dp(10));
+            shape.lineTo(x - dp(6), y);
+            shape.lineTo(x - dp(12), y);
+            shape.close();
+            p.setStyle(shift ? Paint.Style.FILL_AND_STROKE : Paint.Style.STROKE);
+            c.drawPath(shape, p);
+            if (caps) c.drawLine(x - dp(7), y + dp(15), x + dp(7), y + dp(15), p);
+        } else if (k.label.equals(DEL)) {
+            p.setStyle(Paint.Style.STROKE);
+            shape.reset();
+            shape.moveTo(x - dp(15), y);
+            shape.lineTo(x - dp(6), y - dp(10));
+            shape.lineTo(x + dp(13), y - dp(10));
+            shape.lineTo(x + dp(13), y + dp(10));
+            shape.lineTo(x - dp(6), y + dp(10));
+            shape.close();
+            c.drawPath(shape, p);
+            c.drawLine(x - dp(1), y - dp(4), x + dp(7), y + dp(4), p);
+            c.drawLine(x + dp(7), y - dp(4), x - dp(1), y + dp(4), p);
+        } else if (k.label.equals(LANG)) {
+            p.setStyle(Paint.Style.STROKE);
+            c.drawCircle(x, y, dp(12), p);
+            c.drawOval(x - dp(5.5f), y - dp(12), x + dp(5.5f), y + dp(12), p);
+            c.drawLine(x - dp(12), y, x + dp(12), y, p);
+        } else if (k.label.equals(ENTER) && enterLabel.equals(ENTER)) {
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(dp(2.6f));
+            c.drawLine(x - dp(10), y + dp(2), x + dp(10), y + dp(2), p);
+            c.drawLine(x + dp(10), y + dp(2), x + dp(10), y - dp(6), p);
+            c.drawLine(x - dp(10), y + dp(2), x - dp(4), y - dp(4), p);
+            c.drawLine(x - dp(10), y + dp(2), x - dp(4), y + dp(8), p);
+        } else {
+            String s = k.label.equals(SPACE) ? (russian ? "Русский" : "English")
+                    : k.label.equals(ENTER) ? enterLabel : k.label;
+            if (shift && panel == 0 && s.length() == 1) s = s.toUpperCase();
+            p.setTextSize(dp(s.length() > 4 ? 16 : s.length() > 2 ? 20 : 27));
+            c.drawText(s, x, y - (p.ascent() + p.descent()) / 2, p);
+            if (k.label.equals(",")) {             // hold the comma for emoji
+                p.setTextSize(dp(13));
+                c.drawText("☺", x, y - dp(13), p);
+            }
+        }
+        p.setStyle(Paint.Style.FILL);
+        p.setStrokeCap(Paint.Cap.BUTT);
+    }
+
+    private void openEmoji() {
+        recent = service.recentEmoji();
+        emojiPage = recent.isEmpty() ? 1 : 0;
+        panel = 3;
+        build();
+    }
+
     private void drawToolbar(Canvas c, float w, long now) {
         String[] names = {"Эмодзи", "Буфер", "Счёт", "Настройки"};
         for (int i = 0; i < 4; i++) {
@@ -393,7 +500,8 @@ public class KeyboardView extends View {
                 p.setColor(alpha(light(x, 0, now), 0.3f));
                 c.drawRoundRect(w * i / 4 + dp(4), dp(4), w * (i + 1) / 4 - dp(4), toolHeight() - dp(2), dp(12), dp(12), p);
             }
-            drawIcon(c, i, x, dp(20));
+            drawIcon(c, i, x, dp(flat ? 27 : 20));
+            if (flat) continue;                    // icons only, as in the frameless style
             p.setColor(0xFFB9BED0);
             p.setTextSize(dp(11));
             c.drawText(names[i], x, dp(43), p);
@@ -704,6 +812,7 @@ public class KeyboardView extends View {
         @Override public void run() {
             if (longKey == null) return;
             if (longKey.label.equals(LANG)) { down.clear(); service.picker(); return; }
+            if (longKey.label.equals(",")) { down.clear(); openEmoji(); return; }
             if (longKey.alt == null) return;
             popup = longKey.alt.split("");
             popupIndex = 0;
@@ -746,7 +855,7 @@ public class KeyboardView extends View {
                 if (!secret) press(k);
                 if (k.label.equals(DEL)) { erase(); postDelayed(repeat, 380); }
                 if (k.label.equals(SPACE)) { spaceX = x; cursorMoved = false; }
-                if (k.alt != null || k.label.equals(LANG)) {
+                if (k.alt != null || k.label.equals(LANG) || k.label.equals(",")) {
                     longKey = k;
                     popupPointer = id;
                     postDelayed(longPress, 350);
@@ -949,12 +1058,7 @@ public class KeyboardView extends View {
             return;
         }
         switch (Math.min(3, (int) (x / getWidth() * 4))) {
-            case 0:
-                recent = service.recentEmoji();
-                emojiPage = recent.isEmpty() ? 1 : 0;
-                panel = 3;
-                build();
-                break;
+            case 0: openEmoji(); break;
             case 1: panel = 4; build(); break;
             case 2: panel = 5; build(); break;
             default: service.openSettings();

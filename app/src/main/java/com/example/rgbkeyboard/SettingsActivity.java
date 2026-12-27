@@ -57,6 +57,17 @@ public class SettingsActivity extends Activity {
         test.setPadding(dp(14), dp(12), dp(14), dp(12));
         card.addView(test, spaced());
 
+        section("Внешний вид");
+        toggle("Буквы без рамок", "flat", true);
+        button("Выбрать фото на фон", () -> startActivityForResult(
+                new Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE), 1));
+        button("Убрать фото", () -> {
+            Background.file(this).delete();
+            Toast.makeText(this, "Фото убрано", Toast.LENGTH_SHORT).show();
+        });
+        label("Затемнение фото");
+        slider("dim", 55, 85, false);
+
         section("Режим подсветки");
         chips("mode", 1, 2, "Постоянный", "Волна", "Дыхание", "Клавиша", "Весь ряд", "Круги", "Выключена");
         section("Цвет");
@@ -116,6 +127,13 @@ public class SettingsActivity extends Activity {
             v.animate().alpha(1).translationY(0).setStartDelay(Math.min(shown++, 8) * 50L)
                     .setDuration(350).setInterpolator(new DecelerateInterpolator());
         }
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != 1 || result != RESULT_OK || data == null || data.getData() == null) return;
+        boolean ok = Background.save(this, data.getData());
+        Toast.makeText(this, ok ? "Фото установлено" : "Не удалось открыть фото", Toast.LENGTH_SHORT).show();
     }
 
     @Override protected void onDestroy() {
