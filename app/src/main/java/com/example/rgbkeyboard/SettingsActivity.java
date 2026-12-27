@@ -56,6 +56,7 @@ public class SettingsActivity extends Activity {
 
         section("Внешний вид");
         toggle("Буквы без рамок", "flat", true);
+        toggle("Подсветка под клавишами", "underglow", true);
         button("Выбрать фото на фон", () -> startActivityForResult(
                 new Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE), 1));
         button("Убрать фото", () -> {
@@ -75,7 +76,7 @@ public class SettingsActivity extends Activity {
         hue[1] = slider("hue", 190, 359, true);
         showHue(hue);
         label("Яркость");
-        slider("bright", 90, 100, false);
+        slider("bright", 100, 100, false);
         label("Скорость");
         slider("speed", 50, 100, false);
 

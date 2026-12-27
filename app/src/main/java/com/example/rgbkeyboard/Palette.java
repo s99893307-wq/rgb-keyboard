@@ -2,7 +2,7 @@ package com.example.rgbkeyboard;
 
 import android.graphics.Color;
 
-/** Soft colours of the lighting. */
+/** Colours of the lighting. */
 final class Palette {
     static final String[] NAMES = {"Один цвет", "Радуга", "Океан", "Закат", "Аврора", "Сакура", "Лаванда", "Мята"};
 
@@ -16,14 +16,18 @@ final class Palette {
 
     /** phase runs over the keyboard and with time; any non-negative value. */
     static int color(int palette, int hue, float phase) {
-        if (palette == 0) return Color.HSVToColor(new float[]{hue, 0.6f, 1});
-        if (palette == 1) return Color.HSVToColor(new float[]{phase * 360 % 360, 0.55f, 1});
+        if (palette == 0) return Color.HSVToColor(new float[]{hue, 0.9f, 1});
+        if (palette == 1) return Color.HSVToColor(new float[]{phase * 360 % 360, 0.85f, 1});
         int[] s = STOPS[Math.min(palette - 2, STOPS.length - 1)];
         float at = (phase % 1) * s.length;
         int a = s[(int) at % s.length], b = s[((int) at + 1) % s.length];
         float t = at - (int) at;
-        return Color.rgb((int) (Color.red(a) + (Color.red(b) - Color.red(a)) * t),
+        float[] hsv = new float[3];
+        Color.RGBToHSV((int) (Color.red(a) + (Color.red(b) - Color.red(a)) * t),
                 (int) (Color.green(a) + (Color.green(b) - Color.green(a)) * t),
-                (int) (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t));
+                (int) (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t), hsv);
+        hsv[1] = Math.min(1, hsv[1] * 1.35f);                 // richer, so the light reads clearly
+        hsv[2] = 1;
+        return Color.HSVToColor(hsv);
     }
 }

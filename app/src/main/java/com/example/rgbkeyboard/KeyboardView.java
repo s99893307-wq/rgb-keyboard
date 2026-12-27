@@ -39,6 +39,9 @@ public class KeyboardView extends View {
     private final List<Ripple> ripples = new ArrayList<>();
     private final Map<Integer, Key> down = new HashMap<>();
     private final Effects effects;
+    private final Glow glow;
+    private final Random random = new Random();
+    private boolean underglow = true;
     private final float density = getResources().getDisplayMetrics().density;
     private List<String> suggestions = new ArrayList<>();
 
@@ -71,6 +74,7 @@ public class KeyboardView extends View {
         service = s;
         scroller = new OverScroller(s);
         effects = new Effects(density);
+        glow = new Glow(density);
     }
 
     void start(SharedPreferences pr, boolean numeric, boolean isSecret, String enter) {
@@ -89,10 +93,11 @@ public class KeyboardView extends View {
         mode = pr.getInt("mode", 1);
         colorMode = pr.getInt("colorMode", 1);
         hue = pr.getInt("hue", 190);
-        bright = pr.getInt("bright", 90);
+        bright = pr.getInt("bright", 100);
         speed = pr.getInt("speed", 50);
         numberRow = pr.getBoolean("numbers", true);
         effects.load(pr);
+        underglow = pr.getBoolean("underglow", true);
         panel = numeric ? 1 : 0;
         ripples.clear();
         requestLayout();
@@ -251,19 +256,16 @@ public class KeyboardView extends View {
         float t = now * (speed + 10) / 1000f;
         switch (mode) {
             case 0: return 1;
-            case 1: return 0.6f + 0.4f * (float) Math.sin(k.r.centerX() / dp(55) - t / 9);
-            case 2: return 0.55f + 0.45f * (float) Math.sin(t / 18);
-            case 3: case 4: case 9: case 10: return 0.08f + 0.92f * k.heat;
-            case 7: {
-                double wave = Math.sin(t / 14 + k.r.centerX() * 12.9 + k.r.centerY() * 7.7);
-                return 0.12f + 0.88f * (float) Math.pow(Math.max(0, wave), 6);
-            }
+            case 1: return 0.72f + 0.28f * (float) Math.sin(k.r.centerX() / dp(55) - t / 9);
+            case 2: return 0.62f + 0.38f * (float) Math.sin(t / 18);
+            case 3: case 4: case 9: case 10: return 0.22f + 0.78f * k.heat;
+            case 7: return 0.15f + 0.85f * k.heat;
             case 8: {
                 float at = (t * dp(3)) % (getWidth() * 1.5f) - getWidth() * 0.25f;
                 return 0.12f + 0.88f * Math.max(0, 1 - Math.abs(k.r.centerX() - at) / dp(90));
             }
             case 5: {
-                float v = 0.08f;
+                float v = 0.22f;
                 for (Ripple r : ripples) {
                     float radius = (now - r.t) * dp(0.25f + speed / 200f);
                     float d = Math.abs((float) Math.hypot(k.r.centerX() - r.x, k.r.centerY() - r.y) - radius);
@@ -294,10 +296,12 @@ public class KeyboardView extends View {
         float power = bright / 100f;
 
         float in = ease(panelAt, 220);
+        if (mode == 7 && !keys.isEmpty() && random.nextFloat() < dt * (6 + speed / 5f))
+            keys.get(random.nextInt(keys.size())).heat = 1;          // a spark lands on a random key
         for (Key k : keys) {
             boolean held = down.containsValue(k) && !gliding || gliding && k == glideKey;
             if (held) k.heat = 1;
-            else k.heat = Math.max(0, k.heat - dt * (0.5f + speed / 50f) * (mode == 10 ? 0.2f : 1));
+            else k.heat = Math.max(0, k.heat - dt * (0.5f + speed / 50f) * (mode == 10 ? 0.2f : mode == 7 ? 2.2f : 1));
             float target = held ? 1 : 0;
             k.press = anim ? k.press + (target - k.press) * Math.min(1, dt * (held ? 30 : 12)) : target;
             int col = light(k.r.centerX(), k.r.centerY(), now);
@@ -306,6 +310,7 @@ public class KeyboardView extends View {
             c.translate(0, (1 - in) * dp(14));
             float scale = 1 - 0.09f * k.press;
             c.scale(scale, scale, k.r.centerX(), k.r.centerY());
+            if (underglow) glow.under(c, k.r, col, v);
             if (flat) {
                 drawFlatKey(c, k, col, v, in);
                 c.restore();
@@ -314,13 +319,13 @@ public class KeyboardView extends View {
             p.setStyle(Paint.Style.STROKE);
             for (int i = 3; i >= 1; i--) {            // soft halo
                 p.setStrokeWidth(dp(i * 2));
-                p.setColor(alpha(col, v * 0.14f));
+                p.setColor(alpha(col, v * 0.3f));
                 c.drawRoundRect(k.r, dp(9), dp(9), p);
             }
             p.setStyle(Paint.Style.FILL);
-            p.setColor(alpha(0x1C1E27, in));
+            p.setColor(alpha(0x1C1E27, (underglow ? 0.82f : 1) * in));   // light shows through
             c.drawRoundRect(k.r, dp(9), dp(9), p);
-            p.setColor(alpha(col, v * 0.18f + 0.4f * k.press));
+            p.setColor(alpha(col, v * 0.28f + 0.4f * k.press));
             c.drawRoundRect(k.r, dp(9), dp(9), p);
 
             String s = k.label.equals(SPACE) ? (russian ? "‹ Русский ›" : "‹ English ›") : k.label;
@@ -358,6 +363,7 @@ public class KeyboardView extends View {
         p.setStrokeCap(Paint.Cap.BUTT);
 
         effects.draw(c, w, h, dt, now);
+        glow.sparks(c, dt);
 
         if (popup != null) {
             RectF r = popupRect();
@@ -405,7 +411,7 @@ public class KeyboardView extends View {
             c.drawCircle(x, y, dp(24), p);
         }
         // the lighting colours the symbols themselves
-        float tint = k.label.equals(ENTER) || pill ? 0 : Math.min(1, v) * 0.85f;
+        float tint = k.label.equals(ENTER) || pill ? 0 : Math.min(1, v * 1.15f);
         int ink = Color.rgb((int) (255 + (Color.red(col) - 255) * tint),
                 (int) (255 + (Color.green(col) - 255) * tint), (int) (255 + (Color.blue(col) - 255) * tint));
         ink = alpha(ink, in);
@@ -955,6 +961,7 @@ public class KeyboardView extends View {
 
     private void press(Key k) {
         k.heat = 1;
+        if (mode == 7) glow.burst(k.r.centerX(), k.r.centerY(), light(k.r.centerX(), k.r.centerY(), SystemClock.uptimeMillis()));
         if (mode == 4) for (Key o : keys) if (o.row == k.row) o.heat = 1;
         if (mode == 9)
             for (Key o : keys)

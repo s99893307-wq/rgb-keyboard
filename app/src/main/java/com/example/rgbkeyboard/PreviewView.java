@@ -16,6 +16,7 @@ final class PreviewView extends View {
     private final Random random = new Random();
     private final float[][] heat = new float[3][8];
     private final Effects effects;
+    private final Glow glow;
     private final float d = getResources().getDisplayMetrics().density;
     private final RectF r = new RectF();
     private float rippleX, rippleY;
@@ -25,6 +26,7 @@ final class PreviewView extends View {
         super(c);
         this.prefs = prefs;
         effects = new Effects(d);
+        glow = new Glow(d);
     }
 
     private void press(int row, int col) {
@@ -35,6 +37,8 @@ final class PreviewView extends View {
         rippleX = (col + 0.5f) * getWidth() / 8f;
         rippleY = (row + 0.5f) * getHeight() / 3f;
         pressed = SystemClock.uptimeMillis();
+        if (mode == 7) glow.burst(rippleX, rippleY, Palette.color(prefs.getInt("colorMode", 1),
+                prefs.getInt("hue", 190), (float) col / 8));
     }
 
     @Override public boolean onTouchEvent(MotionEvent e) {
@@ -50,32 +54,34 @@ final class PreviewView extends View {
         last = now;
         if (now - pressed > 900) press(random.nextInt(3), random.nextInt(8));
         int mode = prefs.getInt("mode", 1), speed = prefs.getInt("speed", 50);
-        float power = prefs.getInt("bright", 90) / 100f, t = (now % 3600000) * (speed + 10) / 1000f;
+        float power = prefs.getInt("bright", 100) / 100f, t = (now % 3600000) * (speed + 10) / 1000f;
         float w = getWidth(), h = getHeight();
+        if (mode == 7 && random.nextFloat() < dt * (4 + speed / 8f)) heat[random.nextInt(3)][random.nextInt(8)] = 1;
         p.setTextAlign(Paint.Align.CENTER);
         p.setTextSize(18 * d);
         for (int row = 0; row < 3; row++)
             for (int col = 0; col < 8; col++) {
                 r.set(col * w / 8 + 3 * d, row * h / 3 + 4 * d, (col + 1) * w / 8 - 3 * d, (row + 1) * h / 3 - 4 * d);
-                heat[row][col] = Math.max(0, heat[row][col] - dt * (0.5f + speed / 50f) * (mode == 10 ? 0.2f : 1));
+                heat[row][col] = Math.max(0, heat[row][col] - dt * (0.5f + speed / 50f) * (mode == 10 ? 0.2f : mode == 7 ? 2.2f : 1));
                 float v;
                 if (mode == 0) v = 1;
-                else if (mode == 1) v = 0.6f + 0.4f * (float) Math.sin(r.centerX() / (55 * d) - t / 9);
-                else if (mode == 2) v = 0.55f + 0.45f * (float) Math.sin(t / 18);
-                else if (mode == 7) v = 0.12f + 0.88f * (float) Math.pow(Math.max(0, Math.sin(t / 14 + col * 12.9 + row * 7.7)), 6);
+                else if (mode == 1) v = 0.72f + 0.28f * (float) Math.sin(r.centerX() / (55 * d) - t / 9);
+                else if (mode == 2) v = 0.62f + 0.38f * (float) Math.sin(t / 18);
+                else if (mode == 7) v = 0.15f + 0.85f * heat[row][col];
                 else if (mode == 8) v = 0.12f + 0.88f * Math.max(0, 1 - Math.abs(r.centerX() - ((t * 3 * d) % (w * 1.5f) - w * 0.25f)) / (90 * d));
-                else if (mode < 5 || mode > 8) v = 0.08f + 0.92f * heat[row][col];
+                else if (mode < 5 || mode > 8) v = 0.22f + 0.78f * heat[row][col];
                 else if (mode == 5) {
                     float radius = (now - pressed) * d * (0.25f + speed / 200f);
                     float away = Math.abs((float) Math.hypot(r.centerX() - rippleX, r.centerY() - rippleY) - radius);
-                    v = 0.08f + Math.max(0, 1 - away / (45 * d));
+                    v = 0.22f + Math.max(0, 1 - away / (45 * d));
                 } else v = 0;
                 v = Math.max(0, Math.min(1, v * power));
                 int solid = Palette.color(prefs.getInt("colorMode", 1), prefs.getInt("hue", 190),
                         r.centerX() / w * 0.8f + r.centerY() / h * 0.2f + t / 250);
                 int color = solid & 0xFFFFFF;
+                if (prefs.getBoolean("underglow", true)) glow.under(c, r, solid | 0xFF000000, v);
                 if (prefs.getBoolean("flat", true)) {          // only the letter is lit
-                    float mix = v * 0.85f;
+                    float mix = Math.min(1, v * 1.15f);
                     int lit = Color.rgb((int) (255 + (Color.red(solid) - 255) * mix),
                             (int) (255 + (Color.green(solid) - 255) * mix), (int) (255 + (Color.blue(solid) - 255) * mix));
                     p.setStyle(Paint.Style.FILL);
@@ -86,19 +92,20 @@ final class PreviewView extends View {
                 p.setStyle(Paint.Style.STROKE);
                 for (int i = 3; i >= 1; i--) {
                     p.setStrokeWidth(i * 2 * d);
-                    p.setColor((int) (v * 36) << 24 | color);
+                    p.setColor((int) (v * 76) << 24 | color);
                     c.drawRoundRect(r, 9 * d, 9 * d, p);
                 }
                 p.setStyle(Paint.Style.FILL);
                 p.setColor(0xFF1C1E27);
                 c.drawRoundRect(r, 9 * d, 9 * d, p);
-                p.setColor((int) (v * 46) << 24 | color);
+                p.setColor((int) (v * 71) << 24 | color);
                 c.drawRoundRect(r, 9 * d, 9 * d, p);
                 p.setColor(0xFFF2F4FF);
                 c.drawText(ROWS[row].substring(col, col + 1), r.centerX(), r.centerY() + 6 * d, p);
             }
         effects.load(prefs);
         effects.draw(c, w, h, dt, now);
+        glow.sparks(c, dt);
         if (isShown()) postInvalidateOnAnimation();
     }
 
