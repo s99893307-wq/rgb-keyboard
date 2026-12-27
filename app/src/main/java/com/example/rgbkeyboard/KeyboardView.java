@@ -14,6 +14,7 @@ public class KeyboardView extends View {
         final RectF r = new RectF();
         int row;
         float heat, press;
+        int pick;                              // popup choice selected at first
         Key(String label, float weight, String alt) { this.label = label; this.weight = weight; this.alt = alt; }
     }
     private static final class Ripple { float x, y; long t; }
@@ -54,7 +55,7 @@ public class KeyboardView extends View {
 
     private Key longKey;
     private String[] popup;
-    private int popupIndex, popupPointer = -1;
+    private int popupIndex, popupPointer = -1, popupColumns;
     private float spaceX, downX, downY;
     private boolean cursorMoved, gliding, anim = true, glide = true;
     private final List<float[]> path = new ArrayList<>();
@@ -181,14 +182,13 @@ public class KeyboardView extends View {
         } else if (panel == 1 || panel == 2) {
             if (panel == 1) {
                 rows.add(row("1 2 3 4 5 6 7 8 9 0", ""));
-                rows.add(row("@ # ₽ _ & - + ( ) /", "- № $€£ - - —– ± [{< ]}>"));
-                rows.add(row("* \" ' : ; ! ?", "- «» - - - ¡ ¿"));
+                rows.add(row("@ # ₽ _ & - + ( ) /", ""));
+                rows.add(row("* \" ' : ; ! ?", ""));
             } else {
-                rows.add(row("~ ` | • √ π ÷ × ¶ ∆", ""));
+                rows.add(row("~ ` | • √ π ÷ × § Δ", ""));
                 rows.add(row("£ € $ ¢ ^ ° = { } \\", ""));
                 rows.add(row("% © ® ™ ✓ [ ]", ""));
             }
-            if (numberRow) rows.add(0, row("< > « » № § … — ≠ ≈", ""));
             List<Key> last = rows.get(rows.size() - 1);
             last.add(0, new Key(MORE, 1.4f, null));
             last.add(new Key(DEL, 1.4f, null));
@@ -222,6 +222,16 @@ public class KeyboardView extends View {
         }
         if (panel != 5) bottom.add(new Key(ENTER, 1.5f, null));
         rows.add(bottom);
+
+        for (List<Key> row : rows)
+            for (int n = 0; n < row.size(); n++) {
+                Key k = row.get(n);
+                Symbols.Set set = panel <= 2 ? Symbols.HOLD.get(k.label) : null;
+                if (set == null) continue;
+                Key with = new Key(k.label, k.weight, set.chars);
+                with.pick = set.pick;
+                row.set(n, with);
+            }
 
         float w = getWidth(), top = panel == 3 || panel == 4 ? getHeight() - dp(54) : barHeight(),
                 h = (getHeight() - top) / rows.size();
@@ -370,17 +380,19 @@ public class KeyboardView extends View {
             float grow = 0.6f + 0.4f * ease(popupAt, 140);
             c.save();
             c.scale(grow, grow, r.centerX(), r.bottom);
-            p.setColor(0xFF2D3040);
-            c.drawRoundRect(r, dp(10), dp(10), p);
-            float cell = r.width() / popup.length;
+            p.setColor(0xFF3A4649);
+            c.drawRoundRect(r, dp(24), dp(24), p);
+            float cell = r.width() / popupColumns;
             p.setTextSize(dp(22));
             for (int i = 0; i < popup.length; i++) {
+                float x = r.left + (i % popupColumns + 0.5f) * cell;
+                float y = r.bottom - dp(24) - (i / popupColumns) * dp(48);
                 if (i == popupIndex) {
-                    p.setColor(alpha(light(r.left, r.top, now), 0.8f));
-                    c.drawRoundRect(r.left + i * cell, r.top, r.left + (i + 1) * cell, r.bottom, dp(10), dp(10), p);
+                    p.setColor(0xFF5E97F6);
+                    c.drawCircle(x, y, dp(19), p);
                 }
                 p.setColor(0xFFFFFFFF);
-                c.drawText(popup[i], r.left + (i + 0.5f) * cell, r.centerY() + dp(8), p);
+                c.drawText(popup[i], x, y + dp(8), p);
             }
             c.restore();
         }
@@ -653,6 +665,7 @@ public class KeyboardView extends View {
             float cell = getWidth() / 8f, top = barHeight() + i / 8 * cellHeight() - scroll;
             longKey.r.set(i % 8 * cell, top, (i % 8 + 1) * cell, top + cellHeight());
             popup = tones.toArray(new String[0]);
+            popupColumns = popup.length;
             popupIndex = 0;
             popupAt = SystemClock.uptimeMillis();
             invalidate();
@@ -784,10 +797,20 @@ public class KeyboardView extends View {
     }
 
     private RectF popupRect() {
-        float cell = dp(40), width = cell * popup.length;
-        float left = Math.max(0, Math.min(getWidth() - width, longKey.r.centerX() - width / 2));
-        float top = Math.max(0, longKey.r.top - dp(52));
-        return new RectF(left, top, left + width, top + dp(48));
+        float cell = dp(40), width = cell * popupColumns;
+        float height = dp(48) * ((popup.length + popupColumns - 1) / popupColumns);
+        float left = longKey.r.centerX() - (longKey.pick + 0.5f) * cell;
+        left = Math.max(0, Math.min(getWidth() - width, left));
+        float top = Math.max(0, longKey.r.top - height - dp(4));
+        return new RectF(left, top, left + width, top + height);
+    }
+
+    /* The popup entry under the finger; the upper row is reached by sliding up into it. */
+    private int popupAtPoint(float x, float y) {
+        RectF r = popupRect();
+        int column = Math.max(0, Math.min(popupColumns - 1, (int) ((x - r.left) / dp(40))));
+        int row = y < r.bottom - dp(48) ? 1 : 0;
+        return Math.min(popup.length - 1, row * popupColumns + column);
     }
 
     /* ---------- touch ---------- */
@@ -798,8 +821,10 @@ public class KeyboardView extends View {
             if (longKey.label.equals(LANG)) { down.clear(); service.picker(); return; }
             if (longKey.label.equals(",")) { down.clear(); openEmoji(); return; }
             if (longKey.alt == null) return;
-            popup = longKey.alt.split("");
-            popupIndex = 0;
+            popup = longKey.alt.replace("\n", "").split("");
+            int line = longKey.alt.indexOf('\n');
+            popupColumns = line < 0 ? popup.length : line;
+            popupIndex = longKey.pick;
             popupAt = SystemClock.uptimeMillis();
             invalidate();
         }
@@ -870,10 +895,8 @@ public class KeyboardView extends View {
                             press(under);
                         }
                     } else if (popup != null && pid == popupPointer) {
-                        if (Math.abs(mx - downX) < dp(12)) continue;
-                        RectF r = popupRect();
-                        popupIndex = Math.max(0, Math.min(popup.length - 1,
-                                (int) ((e.getX(j) - r.left) / dp(40))));
+                        if (Math.hypot(mx - downX, my - downY) < dp(12)) continue;
+                        popupIndex = popupAtPoint(mx, my);
                     } else if (k.label.equals(SPACE)) {
                         while (Math.abs(e.getX(j) - spaceX) > dp(14)) {
                             int dir = e.getX(j) > spaceX ? 1 : -1;
