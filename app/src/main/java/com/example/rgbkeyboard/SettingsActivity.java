@@ -18,13 +18,10 @@ public class SettingsActivity extends Activity {
     private static final int PAGE = 0xFF0E0F14, CARD = 0xFF171923, TEXT = 0xFFF2F4FF, MUTED = 0xFF9298AD;
     private SharedPreferences prefs;
     private LinearLayout page, card;
-    private Feedback feedback;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         prefs = getSharedPreferences("settings", MODE_PRIVATE);
-        feedback = new Feedback(this, prefs);
-        setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
         getWindow().setStatusBarColor(PAGE);
         getWindow().setNavigationBarColor(PAGE);
 
@@ -69,10 +66,11 @@ public class SettingsActivity extends Activity {
         slider("dim", 55, 85, false);
 
         section("Режим подсветки");
-        chips("mode", 1, 2, "Постоянный", "Волна", "Дыхание", "Клавиша", "Весь ряд", "Круги", "Выключена");
+        chips("mode", 1, 2, "Постоянный", "Волна", "Дыхание", "Клавиша", "Весь ряд", "Круги", "Выключена",
+                "Искры", "Бегущий свет", "Крест", "Шлейф");
         section("Цвет");
         View[] hue = new View[2];
-        chips("colorMode", 1, 2, () -> showHue(hue), "Один цвет", "Разноцветная");
+        chips("colorMode", 1, 2, () -> showHue(hue), Palette.NAMES);
         hue[0] = label("Оттенок");
         hue[1] = slider("hue", 190, 359, true);
         showHue(hue);
@@ -82,9 +80,8 @@ public class SettingsActivity extends Activity {
         slider("speed", 50, 100, false);
 
         section("Эффекты");
-        toggle("Снег", "snow", false);
-        toggle("Дождь", "rain", false);
-        toggle("Блики", "glint", true);
+        for (int i = 0; i < Effects.KEYS.length; i++)
+            toggle(Effects.NAMES[i], Effects.KEYS[i], Effects.KEYS[i].equals("glint"));
         toggle("Плавные анимации", "anim", true);
 
         section("Набор текста");
@@ -92,19 +89,6 @@ public class SettingsActivity extends Activity {
         toggle("Подсказки слов", "suggest", true);
         toggle("Заглавные автоматически", "autocap", true);
         toggle("Ряд цифр", "numbers", true);
-
-        section("Вибрация");
-        toggle("Вибрация", "vibrate", true);
-        chips("vibrateType", 1, 2, () -> feedback.vibrate(), Feedback.VIBRATIONS);
-        label("Длительность");
-        slider("vibrateMs", 25, 60, false);
-        button("Проверить вибрацию", () -> feedback.vibrate());
-
-        section("Звук клавиш");
-        toggle("Звук", "sound", true);
-        chips("soundType", 0, 2, () -> feedback.sound(), Synth.NAMES);
-        label("Громкость (зависит и от громкости мультимедиа)");
-        slider("volume", 60, 100, false);
 
         section("Память");
         button("Забыть выученные слова", () -> {
@@ -134,11 +118,6 @@ public class SettingsActivity extends Activity {
         if (request != 1 || result != RESULT_OK || data == null || data.getData() == null) return;
         boolean ok = Background.save(this, data.getData());
         Toast.makeText(this, ok ? "Фото установлено" : "Не удалось открыть фото", Toast.LENGTH_SHORT).show();
-    }
-
-    @Override protected void onDestroy() {
-        feedback.release();
-        super.onDestroy();
     }
 
     private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
@@ -244,6 +223,8 @@ public class SettingsActivity extends Activity {
             lp.setMargins(dp(4), dp(4), dp(4), dp(4));
             row.addView(all[i], lp);
         }
+        for (int i = items.length; i % columns != 0; i++)
+            row.addView(new View(this), new LinearLayout.LayoutParams(0, 0, 1));
     }
 
     private void fade(View v, int from, int to) {

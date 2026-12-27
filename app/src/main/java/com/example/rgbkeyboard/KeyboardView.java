@@ -38,8 +38,7 @@ public class KeyboardView extends View {
     private final List<Key> keys = new ArrayList<>();
     private final List<Ripple> ripples = new ArrayList<>();
     private final Map<Integer, Key> down = new HashMap<>();
-    private final Random random = new Random();
-    private final float[][] snow = new float[70][4], rain = new float[60][4];
+    private final Effects effects;
     private final float density = getResources().getDisplayMetrics().density;
     private List<String> suggestions = new ArrayList<>();
 
@@ -47,7 +46,7 @@ public class KeyboardView extends View {
     private int panel, emojiPage;
     private List<String> recent = new ArrayList<>();   // panels: 0 letters, 1 sym, 2 sym2, 3 emoji, 4 clipboard, 5 calculator
     private int mode, colorMode, hue, bright, speed;
-    private boolean fxSnow, fxRain, fxGlint, numberRow;
+    private boolean numberRow;
     private long lastShift, lastFrame;
 
     private Key longKey;
@@ -71,8 +70,7 @@ public class KeyboardView extends View {
         super(s);
         service = s;
         scroller = new OverScroller(s);
-        for (float[][] set : new float[][][]{snow, rain})
-            for (float[] q : set) for (int i = 0; i < 4; i++) q[i] = random.nextFloat();
+        effects = new Effects(density);
     }
 
     void start(SharedPreferences pr, boolean numeric, boolean isSecret, String enter) {
@@ -93,10 +91,8 @@ public class KeyboardView extends View {
         hue = pr.getInt("hue", 190);
         bright = pr.getInt("bright", 90);
         speed = pr.getInt("speed", 50);
-        fxSnow = pr.getBoolean("snow", false);
-        fxRain = pr.getBoolean("rain", false);
-        fxGlint = pr.getBoolean("glint", true);
         numberRow = pr.getBoolean("numbers", true);
+        effects.load(pr);
         panel = numeric ? 1 : 0;
         ripples.clear();
         requestLayout();
@@ -242,23 +238,30 @@ public class KeyboardView extends View {
     /* ---------- drawing ---------- */
 
     private int light(float x, float y, long now) {
-        float t = now * (speed + 5) / 1000f;
-        float h = colorMode == 0 ? hue : (x / getWidth() * 300 + y / getHeight() * 60 + t * 2) % 360;
-        return Color.HSVToColor(new float[]{h, 0.9f, 1});
+        float t = (now % 3600000) * (speed + 5) / 1000f;
+        return Palette.color(colorMode, hue, x / getWidth() * 0.8f + y / getHeight() * 0.2f + t / 250);
     }
 
     private int alpha(int color, float a) {
         return (color & 0xFFFFFF) | ((int) (255 * Math.max(0, Math.min(1, a))) << 24);
     }
 
-    /* 0 static, 1 wave, 2 breathing, 3 key, 4 row, 5 ripple, 6 off */
+    /* 0 static, 1 wave, 2 breathing, 3 key, 4 row, 5 ripple, 6 off, 7 sparkle, 8 sweep, 9 cross, 10 trail */
     private float level(Key k, long now) {
         float t = now * (speed + 10) / 1000f;
         switch (mode) {
             case 0: return 1;
             case 1: return 0.6f + 0.4f * (float) Math.sin(k.r.centerX() / dp(55) - t / 9);
             case 2: return 0.55f + 0.45f * (float) Math.sin(t / 18);
-            case 3: case 4: return 0.08f + 0.92f * k.heat;
+            case 3: case 4: case 9: case 10: return 0.08f + 0.92f * k.heat;
+            case 7: {
+                double wave = Math.sin(t / 14 + k.r.centerX() * 12.9 + k.r.centerY() * 7.7);
+                return 0.12f + 0.88f * (float) Math.pow(Math.max(0, wave), 6);
+            }
+            case 8: {
+                float at = (t * dp(3)) % (getWidth() * 1.5f) - getWidth() * 0.25f;
+                return 0.12f + 0.88f * Math.max(0, 1 - Math.abs(k.r.centerX() - at) / dp(90));
+            }
             case 5: {
                 float v = 0.08f;
                 for (Ripple r : ripples) {
@@ -294,7 +297,7 @@ public class KeyboardView extends View {
         for (Key k : keys) {
             boolean held = down.containsValue(k) && !gliding || gliding && k == glideKey;
             if (held) k.heat = 1;
-            else k.heat = Math.max(0, k.heat - dt * (0.5f + speed / 50f));
+            else k.heat = Math.max(0, k.heat - dt * (0.5f + speed / 50f) * (mode == 10 ? 0.2f : 1));
             float target = held ? 1 : 0;
             k.press = anim ? k.press + (target - k.press) * Math.min(1, dt * (held ? 30 : 12)) : target;
             int col = light(k.r.centerX(), k.r.centerY(), now);
@@ -311,7 +314,7 @@ public class KeyboardView extends View {
             p.setStyle(Paint.Style.STROKE);
             for (int i = 3; i >= 1; i--) {            // soft halo
                 p.setStrokeWidth(dp(i * 2));
-                p.setColor(alpha(col, v * 0.22f));
+                p.setColor(alpha(col, v * 0.14f));
                 c.drawRoundRect(k.r, dp(9), dp(9), p);
             }
             p.setStyle(Paint.Style.FILL);
@@ -354,30 +357,7 @@ public class KeyboardView extends View {
         }
         p.setStrokeCap(Paint.Cap.BUTT);
 
-        if (fxSnow) {
-            for (float[] f : snow) {
-                f[1] = (f[1] + dt * (0.08f + f[2] * 0.14f)) % 1;
-                p.setColor(alpha(0xFFFFFF, 0.25f + f[3] * 0.45f));
-                float x = f[0] * w + (float) Math.sin(now / 900.0 + f[3] * 20) * dp(9);
-                c.drawCircle(x, f[1] * h, dp(1 + f[2] * 2), p);
-            }
-        }
-        if (fxRain) {
-            p.setStrokeWidth(dp(1.3f));
-            for (float[] f : rain) {
-                f[1] = (f[1] + dt * (0.9f + f[2])) % 1;
-                p.setColor(alpha(0x9FD4FF, 0.2f + f[3] * 0.35f));
-                float x = f[0] * w, y = f[1] * h;
-                c.drawLine(x, y, x - dp(3), y + dp(14), p);
-            }
-        }
-        if (fxGlint) {
-            float x = (now % 3500) / 3500f * (w * 2) - w * 0.5f;
-            p.setShader(new LinearGradient(x, 0, x + dp(90), dp(40),
-                    new int[]{0x00FFFFFF, 0x30FFFFFF, 0x00FFFFFF}, null, Shader.TileMode.CLAMP));
-            c.drawRect(0, 0, w, h, p);
-            p.setShader(null);
-        }
+        effects.draw(c, w, h, dt, now);
 
         if (popup != null) {
             RectF r = popupRect();
@@ -425,7 +405,7 @@ public class KeyboardView extends View {
             c.drawCircle(x, y, dp(24), p);
         }
         // the lighting colours the symbols themselves
-        float tint = k.label.equals(ENTER) || pill ? 0 : Math.min(1, v);
+        float tint = k.label.equals(ENTER) || pill ? 0 : Math.min(1, v) * 0.85f;
         int ink = Color.rgb((int) (255 + (Color.red(col) - 255) * tint),
                 (int) (255 + (Color.green(col) - 255) * tint), (int) (255 + (Color.blue(col) - 255) * tint));
         ink = alpha(ink, in);
@@ -719,7 +699,6 @@ public class KeyboardView extends View {
     private void tapClip(float x, float y) {
         int i = (int) ((y - barHeight() + scroll) / itemHeight());
         if (i < 0 || i >= service.clips.items.size()) return;
-        service.feedback(this);
         if (x > getWidth() - dp(57)) service.clips.remove(i);
         else if (x > getWidth() - dp(107)) service.clips.togglePin(i);
         else service.type(service.clips.items.get(i).text);
@@ -776,7 +755,6 @@ public class KeyboardView extends View {
                 if (!scrolling && panel == 3) {
                     int cell = cellAt(listDownX, listDownY);
                     if (cell >= 0) {
-                        service.feedback(this);
                         service.typeEmoji(emojiList().get(cell));
                     }
                 } else if (!scrolling) tapClip(listDownX, listDownY);
@@ -851,7 +829,6 @@ public class KeyboardView extends View {
                 downX = x;
                 downY = y;
                 glidePointer = id;
-                service.feedback(this);
                 if (!secret) press(k);
                 if (k.label.equals(DEL)) { erase(); postDelayed(repeat, 380); }
                 if (k.label.equals(SPACE)) { spaceX = x; cursorMoved = false; }
@@ -979,6 +956,9 @@ public class KeyboardView extends View {
     private void press(Key k) {
         k.heat = 1;
         if (mode == 4) for (Key o : keys) if (o.row == k.row) o.heat = 1;
+        if (mode == 9)
+            for (Key o : keys)
+                if (o.row == k.row || Math.abs(o.r.centerX() - k.r.centerX()) < k.r.width() * 0.6f) o.heat = 1;
         if (mode == 5) {
             Ripple r = new Ripple();
             r.x = k.r.centerX();
@@ -1041,7 +1021,6 @@ public class KeyboardView extends View {
     }
 
     private void tapBar(float x, float y) {
-        service.feedback(this);
         if (y >= toolHeight()) {
             if (panel == 3) { emoji((int) (x / getWidth() * pages())); return; }
             if (panel == 4) {

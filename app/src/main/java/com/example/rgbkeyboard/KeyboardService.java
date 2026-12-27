@@ -14,7 +14,6 @@ public class KeyboardService extends InputMethodService {
     private boolean secret, noLearn;
     private long lastSpace;
     Clips clips;
-    private Feedback feedback;
     volatile Emoji emoji;
     private final Words russian = new Words(), english = new Words();
     private volatile boolean ready;
@@ -42,7 +41,6 @@ public class KeyboardService extends InputMethodService {
             } catch (java.io.IOException ignored) { }      // the view falls back to a short set
         }).start();
         clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-        feedback = new Feedback(this, prefs);
         clips = new Clips(getSharedPreferences("clips", MODE_PRIVATE));
         clipboard.addPrimaryClipChangedListener(() -> {
             readClip(true);
@@ -287,12 +285,5 @@ public class KeyboardService extends InputMethodService {
 
     void openSettings() {
         startActivity(new Intent(this, SettingsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-    }
-
-    void feedback(View v) { feedback.key(); }
-
-    @Override public void onDestroy() {
-        feedback.release();
-        super.onDestroy();
     }
 }
