@@ -72,6 +72,7 @@ public class KeyboardView extends View {
     private long photoTime = -1;
     private int dim;
     private final Path shape = new Path();
+    private final Sticker sticker = new Sticker();
 
     public KeyboardView(KeyboardService s) {
         super(s);
@@ -87,6 +88,7 @@ public class KeyboardView extends View {
         anim = pr.getBoolean("anim", true);
         flat = pr.getBoolean("flat", true);
         dim = pr.getInt("dim", 55);
+        sticker.load(getContext(), pr);
         java.io.File picture = Background.file(getContext());
         long stamp = picture.exists() ? picture.lastModified() : 0;
         if (stamp != photoTime) {
@@ -305,6 +307,7 @@ public class KeyboardView extends View {
         p.setTextAlign(Paint.Align.CENTER);
         float power = bright / 100f;
 
+        if (!sticker.above) sticker.draw(c, w, h);
         float in = ease(panelAt, 220);
         Shader ink = null;                                            // colours the letters in running light
         if (mode == SWEEP) {
@@ -378,6 +381,7 @@ public class KeyboardView extends View {
         }
         p.setStrokeCap(Paint.Cap.BUTT);
 
+        if (sticker.above && panel != 3 && panel != 4) sticker.draw(c, w, h);
         effects.draw(c, w, h, dt, now);
 
         if (popup != null) {

@@ -11,6 +11,11 @@ final class Background {
     static File file(Context c) { return new File(c.getFilesDir(), "background.jpg"); }
 
     static boolean save(Context c, Uri uri) {
+        return save(c, uri, file(c), Bitmap.CompressFormat.JPEG);
+    }
+
+    /** PNG keeps the transparent parts of a picture. */
+    static boolean save(Context c, Uri uri, File target, Bitmap.CompressFormat format) {
         try {
             Bitmap b;
             if (Build.VERSION.SDK_INT >= 28) {            // also applies the photo's rotation
@@ -33,8 +38,8 @@ final class Background {
                 }
             }
             if (b == null) return false;
-            try (OutputStream out = new FileOutputStream(file(c))) {
-                return b.compress(Bitmap.CompressFormat.JPEG, 90, out);
+            try (OutputStream out = new FileOutputStream(target)) {
+                return b.compress(format, 90, out);
             }
         } catch (IOException | RuntimeException e) {
             return false;

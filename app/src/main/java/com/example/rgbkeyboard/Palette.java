@@ -4,7 +4,8 @@ import android.graphics.Color;
 
 /** Colours of the lighting. */
 final class Palette {
-    static final String[] NAMES = {"Один цвет", "Радуга", "Океан", "Закат", "Аврора", "Сакура", "Лаванда", "Мята"};
+    static final String[] NAMES = {"Один цвет", "Радуга", "Океан", "Закат", "Аврора", "Сакура", "Лаванда", "Мята", "Белый"};
+    private static final int WHITE = 8;
 
     private static final int[][] STOPS = {
         {0x6FC3FF, 0x5FE0D8, 0x7C9CFF},                 // ocean
@@ -16,6 +17,7 @@ final class Palette {
 
     /** phase runs over the keyboard and with time; any non-negative value. */
     static int color(int palette, int hue, float phase) {
+        if (palette == WHITE) return Color.WHITE;
         if (palette == 0) return Color.HSVToColor(new float[]{hue, 0.9f, 1});
         if (palette == 1) return Color.HSVToColor(new float[]{phase * 360 % 360, 0.85f, 1});
         int[] s = STOPS[Math.min(palette - 2, STOPS.length - 1)];

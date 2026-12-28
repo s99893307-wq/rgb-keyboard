@@ -65,6 +65,7 @@ public class SettingsActivity extends Activity {
         });
         label("Затемнение фото");
         slider("dim", 55, 85, false);
+        button("Моё фото на клавиатуре", () -> startActivity(new Intent(this, StickerActivity.class)));
 
         section("Режим подсветки");
         chips("mode", 1, 2, "Постоянный", "Волна", "Дыхание", "Клавиша", "Весь ряд", "Круги", "Выключена",
