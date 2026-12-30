@@ -46,7 +46,7 @@ final class Clips {
 
     void clearUnpinned() { items.removeIf(i -> !i.pinned); save(); }
 
-    private int pinnedCount() {
+    int pinnedCount() {
         int n = 0;
         while (n < items.size() && items.get(n).pinned) n++;
         return n;

@@ -16,6 +16,12 @@ jobs:
           curl -fsSL $base/ru/ru_50k.txt -o app/src/main/assets/ru.txt
           curl -fsSL $base/en/en_50k.txt -o app/src/main/assets/en.txt
           curl -fsSL https://unicode.org/Public/emoji/latest/emoji-test.txt -o app/src/main/assets/emoji.txt
+          cldr=https://raw.githubusercontent.com/unicode-org/cldr/main/common
+          curl -fsSL $cldr/annotations/ru.xml -o app/src/main/assets/names_ru.xml
+          curl -fsSL $cldr/annotationsDerived/ru.xml -o app/src/main/assets/names_ru_more.xml
+          curl -fsSL $cldr/annotations/en.xml -o app/src/main/assets/names_en.xml
+          curl -fsSL $cldr/annotationsDerived/en.xml -o app/src/main/assets/names_en_more.xml
+          grep -q 'cp="🔥"' app/src/main/assets/names_ru.xml
       - run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
         with:

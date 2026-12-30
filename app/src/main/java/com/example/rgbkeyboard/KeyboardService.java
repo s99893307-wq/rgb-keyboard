@@ -15,6 +15,7 @@ public class KeyboardService extends InputMethodService {
     private long lastSpace;
     Clips clips;
     volatile Emoji emoji;
+    final EmojiNames emojiNames = new EmojiNames();
     private final Words russian = new Words(), english = new Words();
     private volatile boolean ready;
     private SharedPreferences pairs;
@@ -39,6 +40,10 @@ public class KeyboardService extends InputMethodService {
             try (java.io.InputStream in = getAssets().open("emoji.txt")) {
                 emoji = Emoji.parse(in, font::hasGlyph);
             } catch (java.io.IOException ignored) { }      // the view falls back to a short set
+            for (String file : new String[]{"names_ru.xml", "names_ru_more.xml", "names_en.xml", "names_en_more.xml"})
+                try (java.io.InputStream in = getAssets().open(file)) {
+                    emojiNames.load(in);
+                } catch (java.io.IOException ignored) { }
         }).start();
         clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
         clips = new Clips(getSharedPreferences("clips", MODE_PRIVATE));

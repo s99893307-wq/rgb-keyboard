@@ -43,6 +43,10 @@ public class KeyboardView extends View {
     private final Glow glow;
     private final Random random = new Random();
     private static final int SWEEP = 7;
+    private boolean searching;                    // letters type into the emoji search field
+    private String query = "";
+    private List<String> results = new ArrayList<>();
+    private int clipTab = 1;                      // 0 pinned, 1 the rest
     private float sweep;
     private Shader letters;
     private boolean underglow = true;
@@ -97,6 +101,7 @@ public class KeyboardView extends View {
         }
         glide = pr.getBoolean("glide", true);
         mode = pr.getInt("mode", 1);
+        searching = false;
         if (mode > SWEEP) mode = 1;                          // a mode that no longer exists
         colorMode = pr.getInt("colorMode", 1);
         hue = pr.getInt("hue", 190);
@@ -111,7 +116,7 @@ public class KeyboardView extends View {
         build();
     }
 
-    void autoShift(boolean on) { if (!caps && down.isEmpty() && shift != on) { shift = on; invalidate(); } }
+    void autoShift(boolean on) { if (!searching && !caps && down.isEmpty() && shift != on) { shift = on; invalidate(); } }
     boolean isRussian() { return russian; }
 
     void setSuggestions(List<String> s) {
@@ -497,7 +502,24 @@ public class KeyboardView extends View {
         p.setStrokeCap(Paint.Cap.BUTT);
     }
 
+    private void startSearch() {
+        searching = true;
+        query = "";
+        results.clear();
+        shift = caps = false;
+        panel = 0;
+        build();
+    }
+
+    private void search(String text) {
+        query = text;
+        Emoji all = service.emoji;
+        results = all == null ? new ArrayList<>() : service.emojiNames.search(query, all.groups, 8);
+        invalidate();
+    }
+
     private void openEmoji() {
+        searching = false;
         recent = service.recentEmoji();
         emojiPage = recent.isEmpty() ? 1 : 0;
         panel = 3;
@@ -505,6 +527,15 @@ public class KeyboardView extends View {
     }
 
     private void drawToolbar(Canvas c, float w, long now) {
+        if (searching) {
+            p.setColor(0xFFF2F4FF);
+            p.setTextSize(dp(results.isEmpty() ? 14 : 26));
+            if (results.isEmpty())
+                c.drawText(query.isEmpty() ? "Например: огонь, сердце, кот" : "Ничего не найдено", w / 2, dp(31), p);
+            for (int i = 0; i < results.size(); i++)
+                c.drawText(results.get(i), w * (i + 0.5f) / 8, dp(35), p);
+            return;
+        }
         String[] names = {"Эмодзи", "Буфер", "Счёт", "Настройки"};
         for (int i = 0; i < 4; i++) {
             float x = w * (i + 0.5f) / 4;
@@ -565,6 +596,16 @@ public class KeyboardView extends View {
 
     private void drawSuggestions(Canvas c, float w, long now) {
         float top = toolHeight() + dp(2), bottom = barHeight() - dp(6), mid = (top + bottom) / 2 + dp(6);
+        if (searching) {
+            p.setColor(0xFF1C1E27);
+            c.drawRoundRect(dp(6), top, w - dp(6), bottom, dp(12), dp(12), p);
+            p.setTextSize(dp(16));
+            p.setColor(query.isEmpty() ? 0xFF9298AD : 0xFFF2F4FF);
+            c.drawText(query.isEmpty() ? "🔍 Название эмодзи" : "🔍 " + query, w / 2, mid, p);
+            p.setColor(0xFFF2F4FF);
+            c.drawText("✕", w - dp(28), mid, p);
+            return;
+        }
         if (panel == 5) {
             String result = Calc.eval(expr);
             p.setColor(0xFFF2F4FF);
@@ -574,26 +615,31 @@ public class KeyboardView extends View {
         }
         if (panel == 3) {
             String[] tabs = {"🕘", "😀", "👋", "🐶", "🍎", "✈️", "⚽", "💡", "❤️", "🏁"};
-            int n = pages();
-            p.setTextSize(dp(18));
+            int n = pages() + 1;                       // the magnifier comes first
+            p.setTextSize(dp(16));
             for (int i = 0; i < n; i++) {
-                if (i == emojiPage) {
+                if (i == emojiPage + 1) {
                     p.setColor(alpha(light(w / 2, top, now), 0.35f));
                     c.drawRoundRect(w * i / n + dp(1), top, w * (i + 1) / n - dp(1), bottom, dp(10), dp(10), p);
                 }
                 p.setColor(0xFFF2F4FF);
-                c.drawText(tabs[i], w * (i + 0.5f) / n, mid, p);
+                c.drawText(i == 0 ? "🔍" : tabs[i - 1], w * (i + 0.5f) / n, mid, p);
             }
             return;
         }
         if (panel == 4) {
             p.setTextSize(dp(14));
-            p.setColor(0xFFB9BED0);
-            c.drawText("Записей: " + service.clips.items.size(), w * 0.22f, mid, p);
-            p.setColor(confirmClear ? 0xFF8E2F3C : 0xFF1C1E27);
-            c.drawRoundRect(w * 0.45f, top, w - dp(3), bottom, dp(10), dp(10), p);
-            p.setColor(0xFFF2F4FF);
-            c.drawText(confirmClear ? "Точно? Нажмите ещё раз" : "Очистить без 📌", w * 0.72f, mid, p);
+            int pinned = service.clips.pinnedCount();
+            String[] parts = {"📌 " + pinned, "Без 📌 " + (service.clips.items.size() - pinned),
+                    confirmClear ? "Точно?" : "Очистить"};
+            for (int i = 0; i < (clipTab == 1 ? 3 : 2); i++) {
+                float left = w * (i == 0 ? 0 : i == 1 ? 0.37f : 0.74f), right = w * (i == 0 ? 0.37f : i == 1 ? 0.74f : 1);
+                p.setColor(i == clipTab ? alpha(light(w / 2, top, now), 0.35f)
+                        : i == 2 && confirmClear ? 0xFF8E2F3C : 0xFF1C1E27);
+                c.drawRoundRect(left + dp(3), top, right - dp(3), bottom, dp(10), dp(10), p);
+                p.setColor(0xFFF2F4FF);
+                c.drawText(parts[i], (left + right) / 2, mid, p);
+            }
             return;
         }
         if (suggestions.isEmpty()) {
@@ -623,7 +669,7 @@ public class KeyboardView extends View {
 
     private float maxScroll() {
         float content = panel == 3 ? (emojiList().size() + 7) / 8 * cellHeight()
-                : service.clips.items.size() * itemHeight();
+                : clipCount() * itemHeight();
         return Math.max(0, content - (listBottom() - barHeight()));
     }
 
@@ -689,14 +735,16 @@ public class KeyboardView extends View {
     private void drawClips(Canvas c, float w, long now) {
         if (scroller.computeScrollOffset()) scroll = scroller.getCurrY();
         scroll = Math.max(0, Math.min(scroll, maxScroll()));
-        List<Clips.Item> items = service.clips.items;
+        int pinned = service.clips.pinnedCount();           // pinned entries are stored first
+        List<Clips.Item> items = clipTab == 0 ? service.clips.items.subList(0, pinned)
+                : service.clips.items.subList(pinned, service.clips.items.size());
         c.save();
         c.clipRect(0, barHeight(), w, listBottom());
         if (items.isEmpty()) {
             p.setColor(0xFF9298AD);
             p.setTextSize(dp(15));
             c.drawText("Пока пусто", w / 2, barHeight() + dp(60), p);
-            c.drawText("Скопируйте текст, и он появится здесь", w / 2, barHeight() + dp(88), p);
+            c.drawText(clipTab == 0 ? "Нажмите 📌 у записи, чтобы закрепить" : "Скопируйте текст, и он появится здесь", w / 2, barHeight() + dp(88), p);
         }
         for (int i = (int) (scroll / itemHeight()); i < items.size(); i++) {
             float top = barHeight() + i * itemHeight() - scroll;
@@ -729,9 +777,15 @@ public class KeyboardView extends View {
         c.restore();
     }
 
+    private int clipCount() {
+        int pinned = service.clips.pinnedCount();
+        return clipTab == 0 ? pinned : service.clips.items.size() - pinned;
+    }
+
     private void tapClip(float x, float y) {
         int i = (int) ((y - barHeight() + scroll) / itemHeight());
-        if (i < 0 || i >= service.clips.items.size()) return;
+        if (i < 0 || i >= clipCount()) return;
+        if (clipTab == 1) i += service.clips.pinnedCount();
         if (x > getWidth() - dp(57)) service.clips.remove(i);
         else if (x > getWidth() - dp(107)) service.clips.togglePin(i);
         else service.type(service.clips.items.get(i).text);
@@ -890,7 +944,7 @@ public class KeyboardView extends View {
                     Key k = down.get(pid);
                     if (k == null) continue;
                     float mx = e.getX(j), my = e.getY(j);
-                    if (!gliding && glide && !secret && panel == 0 && popup == null && pid == glidePointer
+                    if (!gliding && glide && !searching && !secret && panel == 0 && popup == null && pid == glidePointer
                             && e.getPointerCount() == 1 && isLetter(k)
                             && Math.hypot(mx - downX, my - downY) > k.r.width() * 0.6f && find(mx, my) != k) {
                         gliding = true;
@@ -911,7 +965,7 @@ public class KeyboardView extends View {
                     } else if (popup != null && pid == popupPointer) {
                         if (Math.hypot(mx - downX, my - downY) < dp(12)) continue;
                         popupIndex = popupAtPoint(mx, my);
-                    } else if (k.label.equals(SPACE)) {
+                    } else if (k.label.equals(SPACE) && !searching) {
                         while (Math.abs(e.getX(j) - spaceX) > dp(14)) {
                             int dir = e.getX(j) > spaceX ? 1 : -1;
                             service.moveCursor(dir);
@@ -1009,6 +1063,10 @@ public class KeyboardView extends View {
     }
 
     private void commit(String s) {
+        if (searching) {
+            if (query.length() < 30) search(query + s);
+            return;
+        }
         boolean upper = shift && panel == 0;
         if (upper && !caps) shift = false;
         service.type(upper ? s.toUpperCase() : s);
@@ -1016,6 +1074,10 @@ public class KeyboardView extends View {
     }
 
     private void erase() {
+        if (searching) {
+            if (!query.isEmpty()) search(query.substring(0, query.length() - 1));
+            return;
+        }
         if (panel != 5) service.delete();
         else if (!expr.isEmpty()) expr = expr.substring(0, expr.length() - 1);
         invalidate();
@@ -1044,8 +1106,14 @@ public class KeyboardView extends View {
                 return;
             }
             case PREV: emoji(emojiPage - 1); return;
-            case SPACE: if (!cursorMoved) service.space(); return;
-            case ENTER: service.enter(); return;
+            case SPACE:
+                if (searching) commit(" ");
+                else if (!cursorMoved) service.space();
+                return;
+            case ENTER:
+                if (searching) openEmoji();
+                else service.enter();
+                return;
             case LANG: russian = !russian; build(); return;
             case SYM: panel = 1; build(); return;
             case ABC: panel = 0; build(); return;
@@ -1061,12 +1129,34 @@ public class KeyboardView extends View {
     }
 
     private void tapBar(float x, float y) {
+        if (searching) {
+            if (y < toolHeight()) {
+                int i = (int) (x / getWidth() * 8);
+                if (i < results.size()) service.typeEmoji(results.get(i));
+            } else if (x > getWidth() - dp(56)) {
+                searching = false;
+                openEmoji();
+            }
+            return;
+        }
         if (y >= toolHeight()) {
-            if (panel == 3) { emoji((int) (x / getWidth() * pages())); return; }
+            if (panel == 3) {
+                int tab = (int) (x / getWidth() * (pages() + 1));
+                if (tab == 0) startSearch();
+                else emoji(tab - 1);
+                return;
+            }
             if (panel == 4) {
-                if (x < getWidth() * 0.45f) return;
-                if (confirmClear) service.clips.clearUnpinned();
-                confirmClear = !confirmClear;
+                float share = x / getWidth();
+                if (share < 0.74f) {
+                    clipTab = share < 0.37f ? 0 : 1;
+                    scroller.forceFinished(true);
+                    scroll = 0;
+                    confirmClear = false;
+                } else if (clipTab == 1) {
+                    if (confirmClear) service.clips.clearUnpinned();
+                    confirmClear = !confirmClear;
+                }
                 invalidate();
                 return;
             }
@@ -1078,7 +1168,7 @@ public class KeyboardView extends View {
         }
         switch (Math.min(3, (int) (x / getWidth() * 4))) {
             case 0: openEmoji(); break;
-            case 1: panel = 4; build(); break;
+            case 1: clipTab = 1; panel = 4; build(); break;
             case 2: panel = 5; build(); break;
             default: service.openSettings();
         }
